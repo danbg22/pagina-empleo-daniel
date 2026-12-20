@@ -74,6 +74,7 @@ class ConfigurationTest(unittest.TestCase):
         adc = module.Credentials.from_authorized_user_info.return_value
         adc.valid, adc.token, adc.quota_project_id = True, "prueba", PROJECT
         with patch.dict(os.environ, CONFIG | {"CAMELLO_FIREBASE_USE_ADC": "1"}, clear=True), \
+                patch.object(fb.Path, "home", return_value=fb.Path("/camello-pruebas")), \
                 patch.dict(sys.modules, {"google.oauth2.credentials": module}), \
                 patch.object(fb.Path, "read_text") as read, patch.object(fb, "_request") as call:
             for extra in ({"type": "service_account"}, {"quota_project_id": "otro"}):

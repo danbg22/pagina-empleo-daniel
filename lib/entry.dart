@@ -209,7 +209,7 @@ class Landing extends StatelessWidget {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 510),
           child: Text(
-            'Explora vacantes de los últimos siete días. Compara condiciones y lleva el control de tus postulaciones sin saltar de portal en portal.',
+            'Explora vacantes recientes y convocatorias activas de empresas. Compara condiciones y lleva el control de tus postulaciones.',
             style: type(
               narrow ? 15 : 18,
               FontWeight.w500,
@@ -358,16 +358,19 @@ class Landing extends StatelessWidget {
                   runSpacing: 16,
                   children: [
                     Text(
-                      'PORTALES EN EL CATÁLOGO',
+                      'FUENTES DEL CATÁLOGO',
                       style: type(10, bold, dim).copyWith(letterSpacing: 1.7),
                     ),
                     for (final title in [
-                      'Computrabajo',
-                      'Magneto',
-                      'elempleo.com',
+                      'Servicio Público de Empleo',
                       'SmartRecruiters',
                       'Greenhouse',
                       'Lever',
+                      'Cerrejón',
+                      'Teleperformance',
+                      'Nu Colombia',
+                      'Addi',
+                      'Rappi',
                     ])
                       Text(
                         title,
@@ -382,6 +385,11 @@ class Landing extends StatelessWidget {
                 const SizedBox(height: 24),
                 Text(
                   'Cobertura parcial. Confirma los requisitos y la disponibilidad en la fuente original.',
+                  style: type(12, medium, dim),
+                ),
+                gap,
+                Text(
+                  'Incluye ofertas de Computrabajo, Magneto y elempleo.com publicadas por el Servicio Público de Empleo. También puedes ampliar tu búsqueda en LinkedIn.',
                   style: type(12, medium, dim),
                 ),
                 const SizedBox(height: 22),
@@ -497,7 +505,7 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
                     ),
                     Text(
                       ready
-                          ? 'ofertas recientes'
+                          ? 'ofertas disponibles'
                           : market.error == null
                           ? 'consultando…'
                           : 'sin conexión',

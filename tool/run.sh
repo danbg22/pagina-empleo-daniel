@@ -8,7 +8,9 @@ case "${1:-}" in
 esac
 
 python3 -c 'import sys; sys.exit("Se requiere Python 3.10 o posterior") if sys.version_info < (3, 10) else None'
-if ! command -v flutter >/dev/null && [[ -x "$HOME/flutter/bin/flutter" ]]; then
+if [[ -x "$HOME/.cache/camello/flutter-3.47.7/bin/flutter" ]]; then
+  export PATH="$HOME/.cache/camello/flutter-3.47.7/bin:$PATH"
+elif ! command -v flutter >/dev/null && [[ -x "$HOME/flutter/bin/flutter" ]]; then
   export PATH="$HOME/flutter/bin:$PATH"
 fi
 flutter pub get --enforce-lockfile

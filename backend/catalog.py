@@ -5,18 +5,18 @@ import re
 import ssl
 import time
 import unicodedata
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from threading import BoundedSemaphore, Lock, Thread
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from .providers import colombia, portales
+from .providers import colombia, corporate, partner, portales
 
-SOURCES = {**colombia.SOURCES, **portales.SOURCES}
-HOSTS = colombia.HOSTS | portales.HOSTS
-DESTINATIONS = colombia.APPLY_HOSTS | portales.APPLY_HOSTS
+SOURCES = {**colombia.SOURCES, **portales.SOURCES, **corporate.SOURCES, **partner.configured_sources()}
+HOSTS = colombia.HOSTS | portales.HOSTS | corporate.HOSTS
+DESTINATIONS = colombia.APPLY_HOSTS | portales.APPLY_HOSTS | partner.APPLY_HOSTS | corporate.APPLY_HOSTS
 CO = timezone(timedelta(hours=-5))
 MAX_BYTES = 10 * 1024 * 1024
 
@@ -46,6 +46,8 @@ def fetch(url, *, context=None):
                "Accept": "application/json"}
     if urlsplit(url).hostname == "api.smartrecruiters.com":
         headers["Accept-Language"] = "es-MX"
+    if urlsplit(url).hostname in {"www.cerrejon.com", "www.tp.com", "careers.rappi.com"}:
+        headers["Accept"] = "text/html"
     opener = build_opener(NoRedirects(), HTTPSHandler(context=context))
     with opener.open(Request(url, headers=headers), timeout=14) as response:
         data = response.read(MAX_BYTES + 1)
@@ -83,7 +85,8 @@ def _window():
 
 def _current(item, window):
     start, end, now = window
-    return (start <= item.get("published", "") <= end
+    published = item.get("published", "")
+    return ((start <= published <= end or (item.get("activeListing") is True and published <= end))
             and item.get("expires", end) >= end
             and ("expiresAt" not in item or item["expiresAt"] > now))
 
@@ -99,6 +102,10 @@ def _valid_link(source, row):
                 and colombia._apply_url(url) == (row.get("publisher"), url))
     if row.get("publisher", source) != source:
         return False
+    if source in corporate.SOURCES:
+        return corporate.valid_link(source, url)
+    if source in partner.configured_sources():
+        return partner.valid_link(source, url)
     if source == "SmartRecruiters":
         match = portales._SMART_LINK.fullmatch(url)
         return bool(match and match[1] in portales._SMART)
@@ -160,9 +167,16 @@ def prepare(source, rows):
             continue
         item = {}
         try:
-            item["published"], instant = _date_and_instant(row.get("published"))
+            if source in corporate.SOURCES:
+                item["activeListing"] = True
+            if source in corporate.UNDATED_SOURCES and row.get("published") is None:
+                item["published"], instant = "", None
+            else:
+                item["published"], instant = _date_and_instant(row.get("published"))
             if instant is not None and instant > window[2]:
                 continue
+            if instant is not None:
+                item["publishedAt"] = int(instant)
             if row.get("expires") not in (None, ""):
                 item["expires"], end = _date_and_instant(row["expires"])
                 if end is not None:
@@ -189,6 +203,10 @@ def prepare(source, rows):
             if not isinstance(row["evidence"], str) or not row["evidence"].strip():
                 continue
             item["evidence"] = row["evidence"][:240]
+        elif source in corporate.SOURCES:
+            item["evidence"] = f"Figura en la cartelera oficial de {source}, consultada directamente."
+        elif source in partner.configured_sources():
+            item["evidence"] = f"Oferta recibida mediante una exportación de {source}."
         else:
             item["evidence"] = (
                 f"Figura en la cartelera pública de {item['company']} en {source}. "
@@ -205,7 +223,7 @@ def _rank(job, wanted, end):
     title = fold(job["title"])
     matches = sum(word in title for word in wanted)
     exact = bool(wanted) and title == " ".join(wanted)
-    age = (date.fromisoformat(end) - date.fromisoformat(job["published"])).days
+    age = (date.fromisoformat(end) - date.fromisoformat(job["published"])).days if job["published"] else 7
     details = sum(bool(job.get(k)) for k in ("contract", "mode", "education", "experience"))
     known = job["company"] != "Empresa no informada"
     # No hay datos de popularidad. Priorizar condiciones publicadas y claras.
@@ -215,6 +233,8 @@ def _rank(job, wanted, end):
 
 def _same_offer(other, job):
     if fold(job["company"]).startswith(("empresa no", "confidencial", "empresa confidencial")):
+        return False
+    if job["publisher"] == other["publisher"] and job["source"] in corporate.SOURCES:
         return False
     for field in ("mode", "contract", "salaryMin", "salaryMax", "experience", "education"):
         if job.get(field) and other.get(field) and job[field] != other[field]:
@@ -228,10 +248,9 @@ def combine(rows, query="", city="", matched=(), *, window=None):
     window = window or _window()
     wanted = fold(query).split()
     city = fold(city)
-    ranked = []
-    ids = set()
+    unique = {}
     for job in rows:
-        if job["id"] in ids or not _current(job, window):
+        if not _current(job, window):
             continue
         if city and city not in fold(job["location"]):
             continue
@@ -240,8 +259,13 @@ def combine(rows, query="", city="", matched=(), *, window=None):
                         ("title", "company", "category", "publisher", "description")))
             if not all(word in text for word in wanted):
                 continue
-        ids.add(job["id"])
-        ranked.append((_rank(job, wanted, window[1]), job))
+        previous = unique.get(job["id"])
+        # Si el prestador entrega su propia ficha, preferirla sobre una copia
+        # del mismo enlace recibida mediante un agregador.
+        if previous is None or (job["source"] == job["publisher"]
+                                and previous[1]["source"] != previous[1]["publisher"]):
+            unique[job["id"]] = (_rank(job, wanted, window[1]), job)
+    ranked = list(unique.values())
     ranked.sort(key=lambda pair: pair[0])
 
     found, grouped, turns = [], {}, {}
@@ -302,9 +326,9 @@ class Cache:
 
 
 class Catalog:
-    # Se renueva cada media hora. Si se pierde un ciclo completo, ocultar la
+    # Se renueva cada cinco minutos. Si se pierde un ciclo completo, ocultar la
     # muestra hasta que haya otra lectura satisfactoria.
-    REFRESH_SECONDS = 1800
+    REFRESH_SECONDS = 300
 
     def __init__(self):
         self.lock = Lock()
@@ -382,9 +406,12 @@ class Catalog:
                     status = "error"
             if page == 1 and not (warning and name == colombia.SOURCE):
                 rows.extend(items)
-            sources.append(dict(name=name, count=len(items), updated=timestamp, status=status))
+            publishers = dict(Counter(item["publisher"] for item in items))
+            sources.append(dict(name=name, count=len(items), updated=timestamp,
+                                status=status, publishers=publishers))
         jobs = combine(rows, query, city, {x["id"] for x in extra}, window=window)
         return dict(jobs=jobs, sources=sources, warning=warning,
+                    refreshSeconds=self.REFRESH_SECONDS,
                     date=window[1], more=page < 20 and more and (not warning or page > 1))
 
     def detail(self, job_id):

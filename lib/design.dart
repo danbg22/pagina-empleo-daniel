@@ -225,6 +225,48 @@ class Fact extends StatelessWidget {
   }
 }
 
+Color portalColor(String portal) => switch (portal) {
+  'LinkedIn' => const Color(0xff0a66c2),
+  'Computrabajo' => const Color(0xff2362ac),
+  'Magneto' => const Color(0xff6941c6),
+  'elempleo.com' => const Color(0xff087b9b),
+  'SmartRecruiters' => const Color(0xff0e766e),
+  'Greenhouse' => const Color(0xff287448),
+  'Lever' => const Color(0xffac4c21),
+  'Cerrejón' => const Color(0xff86620a),
+  'Teleperformance' => const Color(0xff6544ad),
+  'Nu Colombia' => const Color(0xff820ad1),
+  'Rappi' => const Color(0xffc44435),
+  'Addi' => const Color(0xff1858b2),
+  _ => const Color(0xff086b60),
+};
+
+class PortalBadge extends StatelessWidget {
+  const PortalBadge(this.portal, {super.key});
+  final String portal;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = portalColor(portal);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .10),
+        border: Border.all(color: color.withValues(alpha: .22)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.language_rounded, size: 15, color: color),
+          const SizedBox(width: 6),
+          Flexible(child: Text(portal, style: type(12, bold, color))),
+        ],
+      ),
+    );
+  }
+}
+
 class JobSummary extends StatelessWidget {
   const JobSummary(
     this.job, {
@@ -320,6 +362,24 @@ class JobCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              PortalBadge(job.portal),
+              Text(
+                job.expired(today) ? 'Vencida' : job.age(today),
+                style: type(12.5, medium, muted),
+              ),
+              if (job.links.length > 1)
+                Text(
+                  '+${job.links.length - 1} fuentes',
+                  style: type(12, medium, muted),
+                ),
+            ],
+          ),
+          gap,
           JobSummary(job, saved: saved, toggle: toggle),
           space,
           Wrap(
@@ -350,25 +410,11 @@ class JobCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        [
-                          job.portal,
-                          if (job.links.length > 1) '+${job.links.length - 1}',
-                        ].join(' '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: type(12.5, bold, teal),
-                      ),
-                    ),
-                    Text('   ·   ', style: type(13, bold, muted)),
-                    Text(
-                      job.expired(today) ? 'Vencida' : job.age(today),
-                      style: type(12.5, medium, muted),
-                    ),
-                  ],
+                child: Text(
+                  job.expires == null
+                      ? ''
+                      : 'Cierre ${dateLabel(job.expires!)}',
+                  style: type(12.5, medium, muted),
                 ),
               ),
               if (!small)
@@ -399,9 +445,14 @@ class JobCard extends StatelessWidget {
                   ),
                 ),
               if (!small) const SizedBox(width: 16),
-              if (!small) Text('Ver oferta', style: type(13, bold, teal)),
-              gap,
-              const Icon(Icons.arrow_forward_rounded, size: 18, color: teal),
+              FilledButton.icon(
+                onPressed: onOpen,
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+                label: const Text('Ver oferta'),
+              ),
             ],
           ),
         ],

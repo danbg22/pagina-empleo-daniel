@@ -178,7 +178,8 @@ class ProfileSelectionTest(unittest.TestCase):
         self.assertEqual(mode, "Local")
         secret = (self.home / "pepper").read_bytes()
         self.assertGreaterEqual(len(secret), 32)
-        self.assertEqual((self.home / "pepper").stat().st_mode & 0o077, 0)
+        if os.name == "posix":
+            self.assertEqual((self.home / "pepper").stat().st_mode & 0o077, 0)
         profiles.load_profiles()
         self.assertEqual(local.call_args.args[1], secret)
 

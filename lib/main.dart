@@ -69,13 +69,13 @@ class _HomeState extends State<Home> {
   final scroll = ScrollController();
   late final book = Notebook(widget.account.user!['uid']);
   late final name = widget.account.user!['name'].toString().split(' ').first;
-  bool stack = true;
+  bool stack = false;
   String viewed = 'Todas';
   late final results = SearchResults(widget.api);
   final comparison = <String, Job>{};
   Filters filters = Filters();
   int tab = 0, limit = 12;
-  String sort = sorts.first;
+  String sort = sorts[1];
   Timer? poll;
 
   @override
@@ -97,12 +97,9 @@ class _HomeState extends State<Home> {
 
   void changed() {
     poll?.cancel();
-    if (results.loading &&
-        !results.busy &&
-        results.page == 1 &&
-        results.error == null) {
+    if (!results.busy && results.page == 1 && results.error == null) {
       poll = Timer(
-        const Duration(seconds: 3),
+        Duration(seconds: results.loading ? 3 : 30),
         () => results.search(results.query, results.city, poll: true),
       );
     }
@@ -138,7 +135,7 @@ class _HomeState extends State<Home> {
     city.clear();
     viewed = "Todas";
     filters = Filters();
-    sort = sorts.first;
+    sort = sorts[1];
     submit();
   }
 
@@ -241,9 +238,11 @@ class _HomeState extends State<Home> {
       case 'Mayor salario':
         items.sort((a, b) => (b.salaryMin ?? 0).compareTo(a.salaryMin ?? 0));
       case 'Más recientes':
-        items.sort(
-          (a, b) => b.field('published').compareTo(a.field('published')),
-        );
+        items.sort((a, b) {
+          final date = b.field('published').compareTo(a.field('published'));
+          if (date != 0) return date;
+          return (b.publishedAt ?? 0).compareTo(a.publishedAt ?? 0);
+        });
       case 'Próximas a vencer':
         items.sort(
           (a, b) => (a.expires ?? DateTime(3000)).compareTo(
@@ -370,6 +369,7 @@ class _HomeState extends State<Home> {
                     )
                   else
                     conditions(),
+                  if (results.jobs.isNotEmpty) ...[gap, portalFilters()],
                   const SizedBox(height: 18),
                   toolbar(listings.length, width < 750),
                   if (results.error != null) alert(results.error!, retry: true),
@@ -574,6 +574,51 @@ class _HomeState extends State<Home> {
     jobs: results.jobs,
     onChanged: () => setState(() => limit = 12),
   );
+
+  Widget portalFilters() {
+    final counts = <String, int>{
+      for (final portal in filters.selected['publisher'] ?? <String>{})
+        portal: 0,
+    };
+    for (final job in results.jobs) {
+      for (final portal
+          in job.links
+              .map((link) => link['publisher'])
+              .whereType<String>()
+              .toSet()) {
+        counts[portal] = (counts[portal] ?? 0) + 1;
+      }
+    }
+    final entries = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final entry in entries)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilterChip(
+                label: Text('${entry.key}  ${entry.value}'),
+                selected:
+                    filters.selected['publisher']?.contains(entry.key) ?? false,
+                selectedColor: portalColor(entry.key).withValues(alpha: .15),
+                labelStyle: type(12, bold, portalColor(entry.key)),
+                side: BorderSide(
+                  color: portalColor(entry.key).withValues(alpha: .28),
+                ),
+                backgroundColor: white,
+                onSelected: (_) => setState(() {
+                  filters.toggle('publisher', entry.key);
+                  limit = 12;
+                }),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget toolbar(int count, bool narrow) {
     final title = Text(countLabel(count), style: type(narrow ? 21 : 24, heavy));
     final ordering = PopupMenuButton<String>(
@@ -639,7 +684,18 @@ class _HomeState extends State<Home> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 10,
-            children: [title, save],
+            children: [
+              title,
+              if (!results.busy &&
+                  !results.loading &&
+                  results.sources.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => results.search(results.query, results.city),
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Actualizar'),
+                ),
+              save,
+            ],
           ),
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,

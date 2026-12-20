@@ -284,18 +284,33 @@ def search(fetch, query: str, city: str = "", page: int = 1) -> list[dict]:
 
 
 def _featured(fetch) -> list[dict]:
-    # La primera página nacional suele corresponder a una sola agencia local.
-    # Intercalar muestras de tres portales evita excluir el resto de regiones.
+    # Recorrer varias páginas por prestador evita que un solo portal domine
+    # el catálogo. Mantener dos consultas simultáneas como máximo.
+    def collect(name):
+        rows = {}
+        filters = {"NOMBRE_PRESTADOR": name} if name else {}
+        for page in range(1, 5):
+            try:
+                batch = _page(fetch, page, **filters)
+            except (OSError, HTTPException, ValueError, RecursionError):
+                return list(rows.values()), False
+            fresh = {job["url"]: job for job in batch if job["url"] not in rows}
+            if not fresh:
+                break
+            rows.update(fresh)
+        return list(rows.values()), True
+
     pages, failed = [], []
     with ThreadPoolExecutor(max_workers=2) as pool:
         tasks = {
-            name: pool.submit(_page, fetch, **({"NOMBRE_PRESTADOR": name} if name else {}))
+            name: pool.submit(collect, name)
             for name in ("", *_PROVIDERS)
         }
         for name, task in tasks.items():
-            try:
-                pages.append(task.result())
-            except (OSError, HTTPException, ValueError, RecursionError):
+            rows, complete = task.result()
+            if rows or complete:
+                pages.append(rows)
+            if not complete:
                 failed.append(name or SOURCE)
     if not pages:
         raise ValueError("No se pudo consultar el Servicio Público de Empleo")

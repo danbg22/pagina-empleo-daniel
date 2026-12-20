@@ -174,7 +174,8 @@ class LocalProfiles:
             self._require_profile(db, id_token)
             now = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
             db.execute("""INSERT INTO views(uid, job, viewed) VALUES (?, ?, ?)
-                         ON CONFLICT(uid, job) DO UPDATE SET viewed=excluded.viewed, visits=visits+1""",
+                         ON CONFLICT(uid, job) DO UPDATE SET viewed=excluded.viewed, visits=visits+1,
+                         rowid=(SELECT MAX(rowid)+1 FROM views)""",
                        (id_token, job_id, now))
             db.execute("""DELETE FROM views WHERE rowid IN
                          (SELECT rowid FROM views WHERE uid=? ORDER BY viewed DESC, rowid DESC

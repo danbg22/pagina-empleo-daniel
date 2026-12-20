@@ -2,6 +2,58 @@
 
 Buscador de empleo para Colombia.
 
+## Desarrollo local en Windows
+
+Se requiere Python 3.10 o posterior y Flutter 3.47.7 (revisión de `.metadata`). Si Python está en el PATH, puedes preparar un entorno local con `python -m venv .venv`.
+
+En Antigravity, abre la carpeta del repositorio y ejecuta la tarea **Camello · Compilar y ejecutar** (`Ctrl+Shift+B`). También puedes ejecutarla desde PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tool/run.ps1
+```
+
+El script usa `.venv\Scripts\python.exe` si existe. Busca Flutter en `CAMELLO_FLUTTER` (ruta a `flutter.bat`), en `%USERPROFILE%\.cache\camello\flutter-3.47.7\bin` o en la instalación habitual de Flutter.
+
+Abre http://127.0.0.1:8090/ y mantén la tarea en ejecución. Para volver a compilar, detén la tarea anterior y ejecútala otra vez.
+
+Sin configuración de Firebase o Firestore, los perfiles se guardan mediante SQLite en `~/.config/camello`, fuera del repositorio. Consulta [la guía de Firebase](docs/firebase.md) para activar la autenticación remota.
+
+## Desarrollo en Codex Cloud
+
+Selecciona el repositorio `ivanbolano19/pagina-empleo` (rama `main`) al crear tu entorno privado de Codex Cloud. En el entorno Linux, utiliza el siguiente script de instalación y verificación:
+
+```bash
+bash tool/setup-cloud.sh
+```
+
+El script instala el Flutter fijado por el proyecto, resuelve las dependencias, ejecuta las pruebas del backend y de Flutter y compila la aplicación web. Necesita acceso a GitHub, a `storage.googleapis.com` y a `pub.dev`. Si falta alguna utilidad del sistema, instala las dependencias Linux enumeradas en `.devcontainer/Dockerfile`.
+
+Para ejecutar la aplicación dentro del computador del entorno:
+
+```bash
+bash tool/run.sh --background
+```
+
+Abre `http://127.0.0.1:8090/` desde el navegador del entorno. Las consultas reales necesitan acceso HTTPS a los dominios declarados en `HOSTS` de `backend/providers/`. La configuración privada de Firebase y los archivos de exportación de socios deben suministrarse mediante las opciones privadas del entorno, fuera de Git. El modo local funciona sin Firebase.
+
+Este entorno sirve para desarrollar y probar Camello. Para mantener un catálogo disponible permanentemente en internet se requiere alojar la aplicación como servicio.
+
+## Catálogo de empleo
+
+El backend incorpora hasta cuatro páginas nacionales y cuatro de cada prestador seleccionado (Computrabajo, Magneto y elempleo.com) mediante el Servicio Público de Empleo. También consulta carteleras de SmartRecruiters, Greenhouse y Lever. El ciclo se repite cada cinco minutos tras completar la consulta anterior. El navegador consulta el catálogo cada 30 segundos mientras se visualiza la primera página.
+
+También consulta directamente las páginas oficiales de Cerrejón, Teleperformance y Rappi, y las carteleras públicas de Nu Colombia, Addi, SugarAI, Sokin y Pebl mediante Ashby. Estas convocatorias se mantienen mientras sigan publicadas y, si anuncian un plazo, hasta su vencimiento. Cuando el empleador no informa la fecha de publicación se muestran como activas sin fecha. Los filtros de fecha siguen permitiendo buscar solamente ofertas recientes.
+
+Para incorporar vacantes directamente desde un proveedor con autorización de redistribución, configura una exportación JSON privada mediante `CAMELLO_LINKEDIN_FEED`, `CAMELLO_COMPUTRABAJO_FEED`, `CAMELLO_MAGNETO_FEED` o `CAMELLO_ELEMPLEO_FEED`. Cada variable apunta a un archivo fuera del repositorio, que debe reemplazarse por el proveedor al actualizarse. El servidor admite exportaciones de hasta 10 MiB y con menos de 15 minutos de antigüedad. Cada objeto debe incluir `country: "CO"`, `title`, `company`, `location`, `published` (fecha ISO), `url` (ficha original), y los campos opcionales `expires`, `mode`, `contract`, `experience`, `education`, `category`, `salaryMin`, `salaryMax`, `currency` y `description`. Los importadores validan los enlaces y aplican el filtro de siete días y la eliminación de duplicados. Los archivos y credenciales se mantienen fuera de Git.
+
+LinkedIn aparece como búsqueda externa hasta disponer de una exportación autorizada. La cobertura del catálogo depende de los datos disponibles en los prestadores y las carteleras.
+
+Pruebas del backend:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s backend/tests
+```
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.

@@ -1,9 +1,11 @@
 import 'package:empleo_colombia/design.dart';
+import 'package:empleo_colombia/entry.dart';
 import 'package:empleo_colombia/jobs.dart';
 import 'package:empleo_colombia/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LocalApi implements JobApi {
@@ -50,6 +52,18 @@ class LocalApi implements JobApi {
   }
 }
 
+class TestAccount extends Account {
+  TestAccount(super.api) {
+    accept({
+      'storage': 'Local',
+      'user': {'uid': 'test', 'name': 'Prueba', 'views': []},
+    });
+  }
+
+  @override
+  Future<Json> post(String action, Json data) async => {};
+}
+
 Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder.first);
   await tester.pumpAndSettle();
@@ -72,8 +86,19 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     SharedPreferences.setMockInitialValues({});
     final api = LocalApi();
-    await tester.pumpWidget(Camello(api: api));
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('es', 'CO'),
+        supportedLocales: const [Locale('es', 'CO')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: camelloTheme(),
+        home: Home(api: api, account: TestAccount(api), logout: () async {}),
+      ),
+    );
     await tester.pumpAndSettle();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+    });
     return api;
   }
 
@@ -82,7 +107,7 @@ void main() {
   ) async {
     await start(tester, 1366);
     expect(find.text('2 ofertas'), findsOneWidget);
-    await tap(tester, find.byType(JobCard));
+    await tap(tester, find.text('Ver oferta'));
     expect(find.text('Toma de muestras'), findsOneWidget);
     expect(find.text(r'$2.500.000 – $3.000.000'), findsWidgets);
     await tap(
@@ -104,11 +129,16 @@ void main() {
     tester,
   ) async {
     final api = await start(tester, 1280);
+    await tap(tester, find.byKey(const ValueKey('career')));
     await tester.enterText(find.byType(TextField).first, 'laboratorio');
-    await tester.enterText(find.byType(TextField).last, 'Barranquilla');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
+    await tap(tester, find.byKey(const ValueKey('city')));
+    await tap(tester, find.widgetWithText(ActionChip, 'Barranquilla'));
+    await tap(tester, find.byKey(const ValueKey('filter-mode')));
     await tap(tester, find.text('Híbrido'));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
     expect(find.text('1 oferta'), findsOneWidget);
     await tap(tester, find.text('Guardar búsqueda'));
     await tap(tester, find.text('Mis búsquedas'));
@@ -124,9 +154,21 @@ void main() {
   });
   testWidgets('Comparador y eliminación de selección', (tester) async {
     await start(tester, 1366);
-    await tap(tester, find.text('Comparar'));
-    await tap(tester, find.text('Comparar'));
-    await tap(tester, find.text('Comparar'));
+    await tap(
+      tester,
+      find.descendant(
+        of: find.byType(JobCard).first,
+        matching: find.text('Comparar'),
+      ),
+    );
+    await tap(
+      tester,
+      find.descendant(
+        of: find.byType(JobCard).last,
+        matching: find.text('Comparar'),
+      ),
+    );
+    await tap(tester, find.widgetWithText(FilledButton, 'Comparar'));
     expect(find.text('Comparar ofertas'), findsOneWidget);
     await tap(tester, find.byTooltip('Cerrar'));
     await tap(tester, find.byTooltip('Vaciar comparación'));
@@ -139,18 +181,12 @@ void main() {
       await tap(tester, find.text('Auxiliar de laboratorio 1'));
       expect(find.text('Detalle de la oferta'), findsOneWidget);
       await tap(tester, find.byTooltip('Cerrar'));
-      if (width < 920) {
-        await tap(tester, find.text('Filtros'));
-        await tap(
-          tester,
-          find.descendant(
-            of: find.byType(BottomSheet),
-            matching: find.text('Presencial'),
-          ),
-        );
-        await tap(tester, find.text('Ver 1 oferta'));
-        expect(find.byType(JobCard), findsOneWidget);
-      }
+      if (width < 720) await tap(tester, find.text('Ajustar condiciones'));
+      await tap(tester, find.byKey(const ValueKey('filter-mode')));
+      await tap(tester, find.text('Presencial').first);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(JobCard), findsOneWidget);
     });
   }
 }

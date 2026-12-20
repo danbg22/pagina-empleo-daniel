@@ -398,7 +398,7 @@ class _SpotlightState extends State<Spotlight> {
                         seen ? 'Vista' : 'Sin abrir',
                         highlight: !seen,
                       ),
-                      Text(j.portal, style: type(13, bold, teal)),
+                      PortalBadge(j.portal),
                       Text(
                         '·  ${j.age(widget.today)}',
                         style: type(13, medium, muted),

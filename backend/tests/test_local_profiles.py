@@ -115,7 +115,10 @@ class LocalProfilesTest(unittest.TestCase):
             self.assertEqual(sorted(pool.map(signup, range(4))), [201, 409, 409, 409])
 
     @patch.object(local, "hash_password", return_value="resultado-simulado")
-    def test_history_is_unique_isolated_and_limited_to_the_last_hundred(self, _):
+    @patch.object(local, "datetime", wraps=datetime)
+    def test_history_is_unique_isolated_and_limited_to_the_last_hundred(self, clock, _):
+        # El reloj de Windows puede devolver la misma hora en escrituras consecutivas.
+        clock.now.return_value = datetime.fromisoformat("2026-01-01T12:00:00+00:00")
         uid = self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT)["idToken"]
         other = self.store.register("otra@example.invalid", PASSWORD, NAME, "12345678")["idToken"]
         self.assertNotEqual(uid, other)

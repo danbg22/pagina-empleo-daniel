@@ -115,8 +115,6 @@ class _DetailsState extends State<Details> {
     final links = j.links;
     final current = book.steps[j.id];
     final fields = {
-      'Ubicación': j.city,
-      'Salario mensual': j.salary,
       'Modalidad': j.field('mode'),
       'Contrato o jornada': j.field('contract'),
       'Experiencia': j.field('experience'),
@@ -138,6 +136,23 @@ class _DetailsState extends State<Details> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      PortalBadge(j.portal),
+                      Text(j.age(widget.today), style: type(13, medium, muted)),
+                      if (j.portal != j.field('source'))
+                        Text(
+                          'Vía ${j.field("source")}',
+                          style: type(12, medium, muted),
+                        ),
+                      if (expired)
+                        const Fact(Icons.event_busy_outlined, 'Vencida'),
+                    ],
+                  ),
+                  space,
                   JobSummary(
                     j,
                     saved: book.saved.containsKey(j.id),
@@ -145,62 +160,83 @@ class _DetailsState extends State<Details> {
                     expanded: true,
                   ),
                   space,
-                  Text(
-                    j.portal == j.field('source')
-                        ? 'Fuente · ${j.portal}'
-                        : '${j.portal}  ·  Vía ${j.field("source")}',
-                    style: type(13, bold, teal),
-                  ),
-                  space,
                   Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: const BoxDecoration(
-                      color: paper,
-                      borderRadius: smallCorners,
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: j.salaryMin != null ? mint : paper,
+                      borderRadius: corners,
+                      border: Border.all(
+                        color: j.salaryMin != null
+                            ? const Color(0xffb0dfce)
+                            : border,
+                      ),
                     ),
-                    child: Column(
+                    child: Row(
                       children: [
-                        for (final e in fields.entries)
-                          if (e.value.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    flex: 4,
-                                    child: Text(
-                                      e.key,
-                                      style: type(13, medium, muted),
-                                    ),
-                                  ),
-                                  gap,
-                                  Expanded(
-                                    flex: 6,
-                                    child: Text(
-                                      e.value,
-                                      style: type(13, bold),
-                                      textAlign: TextAlign.end,
-                                    ),
-                                  ),
-                                ],
+                        const Icon(
+                          Icons.payments_outlined,
+                          size: 28,
+                          color: teal,
+                        ),
+                        space,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Salario mensual',
+                                style: type(12, medium, muted),
                               ),
-                            ),
+                              Text(
+                                j.salary,
+                                style: type(
+                                  24,
+                                  heavy,
+                                  j.salaryMin != null ? teal : ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   space,
-                  if (j.field('evidence').isNotEmpty) ...[
-                    Text('Comprobaciones', style: type(16, bold)),
-                    gap,
-                    Text(j.field('evidence'), style: type(13, medium, teal)),
-                    gap,
-                    Text(
-                      'La fuente no confirma el número de aspirantes ni la respuesta del empleador.',
-                      style: type(13, medium, muted),
-                    ),
-                    space,
-                  ],
+                  Text('Lo que debes saber', style: type(17, heavy)),
+                  gap,
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final tileWidth = constraints.maxWidth < 310
+                          ? constraints.maxWidth
+                          : (constraints.maxWidth - 10) / 2;
+                      return Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final e in fields.entries)
+                            if (e.value.isNotEmpty)
+                              Container(
+                                width: tileWidth,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: paper,
+                                  borderRadius: smallCorners,
+                                  border: Border.all(color: border),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(e.key, style: type(12, medium, muted)),
+                                    const SizedBox(height: 4),
+                                    Text(e.value, style: type(14, bold)),
+                                  ],
+                                ),
+                              ),
+                        ],
+                      );
+                    },
+                  ),
+                  space,
                   Text('Sobre el empleo', style: type(16, bold)),
                   gap,
                   FutureBuilder<Json>(
@@ -227,6 +263,33 @@ class _DetailsState extends State<Details> {
                     ),
                   ),
                   space,
+                  if (j.field('evidence').isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: const BoxDecoration(
+                        color: paper,
+                        borderRadius: smallCorners,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.fact_check_outlined,
+                            color: teal,
+                            size: 19,
+                          ),
+                          gap,
+                          Expanded(
+                            child: Text(
+                              j.field('evidence'),
+                              style: type(12, medium, muted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    space,
+                  ],
                   line,
                   space,
                   Text('Mi postulación', style: type(16, bold)),
@@ -302,6 +365,9 @@ class _DetailsState extends State<Details> {
               gap,
               Expanded(
                 child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: portalColor(j.portal),
+                  ),
                   onPressed: expired || links.isEmpty
                       ? null
                       : () => apply(links.first),
@@ -348,14 +414,14 @@ class Coverage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Mostramos publicaciones de las últimas siete fechas en Colombia. El catálogo inicial combina una muestra del Servicio Público de Empleo con carteleras de empresas seleccionadas. No cubre todas las vacantes del país.',
+                      'Vacantes recientes y convocatorias activas de Colombia. El catálogo se actualiza cada ${results.refreshSeconds ~/ 60} minutos e incluye páginas oficiales de empresas privadas, además de los portales de empleo.',
                       style: type(14, medium, muted),
                     ),
                     space,
                     for (final s in results.sources) ...[
                       Text(s['name'] as String, style: type(14, bold)),
                       Text(
-                        '${status[s["status"]]} · ${s["count"]} ofertas en el catálogo inicial',
+                        '${status[s["status"]]} · ${s["count"]} ofertas recopiladas',
                         style: type(13, medium, muted),
                       ),
                       if (s['updated'] != null)
@@ -363,10 +429,26 @@ class Coverage extends StatelessWidget {
                           'Última consulta · ${timestamp(s["updated"] as int)}',
                           style: type(12, medium, muted),
                         ),
+                      if (s['publishers'] is Map &&
+                          (s['publishers'] as Map).length > 1) ...[
+                        gap,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final entry
+                                in (s['publishers'] as Map).entries)
+                              Fact(
+                                Icons.language_rounded,
+                                '${entry.key} · ${entry.value}',
+                              ),
+                          ],
+                        ),
+                      ],
                       space,
                     ],
                     Text(
-                      'El buscador público permite encontrar ofertas de Computrabajo, Magneto y elempleo.com. Al buscar se consulta también su primera página por cargo, descripción o municipio. Puedes pedir más al final de la lista.',
+                      'Computrabajo, Magneto y elempleo.com se recopilan desde el Servicio Público de Empleo. ${results.sources.any((s) => s['name'] == 'LinkedIn') ? 'LinkedIn se consulta mediante una exportación autorizada.' : 'LinkedIn todavía requiere una integración de datos autorizada.'}',
                       style: type(13, medium, muted),
                     ),
                     space,

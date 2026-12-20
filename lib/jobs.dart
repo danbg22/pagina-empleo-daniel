@@ -40,6 +40,12 @@ const allowedSites = {
   'jobs.smartrecruiters.com',
   'job-boards.greenhouse.io',
   'jobs.lever.co',
+  'www.linkedin.com',
+  'career4.successfactors.com',
+  'tpjobs.typeform.com',
+  'tpjobs.pro.typeform.com',
+  'jobs.ashbyhq.com',
+  'careers.rappi.com',
 };
 
 bool allowedJobUrl(String url) {
@@ -49,6 +55,29 @@ bool allowedJobUrl(String url) {
       uri.userInfo.isEmpty &&
       !uri.hasPort &&
       allowedSites.contains(uri.host) &&
+      (uri.host != 'career4.successfactors.com' ||
+          (uri.path == '/sfcareer/jobreqcareer' &&
+              uri.queryParameters['company'] == 'CerrejonProd' &&
+              uri.queryParameters.length == 2 &&
+              RegExp(
+                r'^\d{1,12}$',
+              ).hasMatch(uri.queryParameters['jobId'] ?? ''))) &&
+      (!{'tpjobs.typeform.com', 'tpjobs.pro.typeform.com'}.contains(uri.host) ||
+          (RegExp(r'^/[A-Za-z0-9-]{1,80}$').hasMatch(uri.path) &&
+              uri.queryParameters['utm_source'] == 'tpjobs' &&
+              (uri.queryParameters['utm_term']?.isNotEmpty ?? false))) &&
+      (uri.host != 'jobs.ashbyhq.com' ||
+          RegExp(
+            r'^/(?:nubank|addi|sugarai|sokin|pebl)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+          ).hasMatch(uri.path)) &&
+      (uri.host != 'careers.rappi.com' ||
+          RegExp(
+            r'^/es/careers/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+          ).hasMatch(uri.path)) &&
+      (uri.host != 'www.linkedin.com' ||
+          RegExp(
+            r'^/jobs/view/(?:[A-Za-z0-9-]+-)?[0-9]{1,20}$',
+          ).hasMatch(uri.path)) &&
       !url.contains(r'\');
 }
 
@@ -70,6 +99,8 @@ class Job {
       .where((l) => allowedJobUrl(l['url'] as String))
       .toList();
   DateTime? get published => DateTime.tryParse(field('published'));
+  int? get publishedAt =>
+      data['publishedAt'] is int ? data['publishedAt'] as int : null;
   DateTime? get expires => DateTime.tryParse(field('expires'));
   int? get salaryMin =>
       data['currency'] == 'COP' ? data['salaryMin'] as int? : null;
@@ -87,7 +118,10 @@ class Job {
 
   bool expired(DateTime today) => expires?.isBefore(today) ?? false;
   String age(DateTime today) {
-    if (published == null) return 'Sin fecha';
+    if (published == null)
+      return data['activeListing'] == true
+          ? 'Convocatoria activa · sin fecha'
+          : 'Sin fecha';
     final days = today.difference(published!).inDays;
     if (days < 0) return dateLabel(published!);
     if (days == 0) return 'Hoy';
@@ -176,6 +210,7 @@ class SearchResults extends ChangeNotifier {
   String? error, warning;
   bool busy = false, more = false;
   int _request = 0, page = 1;
+  int refreshSeconds = 300;
   bool get loading => sources.any((e) => e['status'] == 'loading');
   bool get incomplete =>
       sources.any((e) => !['ok', 'loading'].contains(e['status']));
@@ -215,6 +250,7 @@ class SearchResults extends ChangeNotifier {
       });
       if (request != _request) return;
       sources = (result['sources'] as List).cast<Json>();
+      refreshSeconds = result['refreshSeconds'] as int? ?? refreshSeconds;
       today = DateTime.parse(result['date'] as String);
       warning = result['warning'] as String?;
       final found = (result['jobs'] as List).cast<Json>().map(Job.new);
