@@ -1,0 +1,21 @@
+{
+  "name": "Camello · Empleo en Colombia",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode",
+  "forwardPorts": [8090],
+  "portsAttributes": {
+    "8090": {
+      "label": "Camello",
+      "protocol": "http",
+      "onAutoForward": "openBrowserOnce"
+    }
+  },
+  "postStartCommand": ["bash", "tool/run.sh", "--background"],
+  "waitFor": "postStartCommand",
+  "customizations": {
+    "vscode": {
+      "extensions": ["Dart-Code.flutter"],
+      "settings": { "dart.flutterSdkPath": "/home/vscode/flutter" }
+    }
+  }
+}

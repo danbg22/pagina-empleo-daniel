@@ -1,0 +1,372 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:empleo_colombia/jobs.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class FakeJobApi implements JobApi {
+  final requests = <Map<String, String>>[];
+  final responses = <Completer<Json>>[];
+
+  @override
+  Future<Json> get(String path, [Map<String, String>? args]) {
+    expect(path, '/api/jobs');
+    requests.add(args!);
+    final response = Completer<Json>();
+    responses.add(response);
+    return response.future;
+  }
+}
+
+Json vacancy(String id, [Json? changes]) => {
+  'id': id,
+  'title': 'Analista de datos',
+  'company': 'Ejemplo',
+  'location': 'Medellín',
+  'mode': 'Híbrido',
+  'publisher': 'Lever',
+  'published': '2026-09-11',
+  'expires': '2026-09-12',
+  'currency': 'COP',
+  'salaryMin': 3000000,
+  'salaryMax': 4000000,
+  'links': [
+    {'publisher': 'Lever', 'url': 'https://jobs.lever.co/ejemplo/$id'},
+    {
+      'publisher': 'Magneto',
+      'url': 'https://www.magneto365.com/co/empleos/$id',
+    },
+  ],
+  ...?changes,
+};
+
+Json result(List<String> ids, {bool more = false, String? warning}) => {
+  'date': '2026-09-12',
+  'sources': [
+    {'name': 'Lever', 'status': 'ok'},
+  ],
+  'jobs': ids.map(vacancy).toList(),
+  'more': more,
+  'warning': warning,
+};
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final today = DateTime(2026, 9, 12);
+
+  group('Búsquedas', () {
+    late FakeJobApi api;
+    late SearchResults state;
+    setUp(() {
+      api = FakeJobApi();
+      state = SearchResults(api);
+      addTearDown(state.dispose);
+    });
+
+    Future<void> firstPage() async {
+      final loading = state.search('  Datos  ', ' Medellín ');
+      api.responses.last.complete(result(['1', '2'], more: true));
+      await loading;
+    }
+
+    test('una respuesta tardía no reemplaza la última búsqueda', () async {
+      final old = state.search('Docente', 'Cali');
+      final current = state.search(' Analista ', ' Bogotá ');
+      expect(state.busy, isTrue);
+      expect(api.requests.last, {
+        'q': 'Analista',
+        'city': 'Bogotá',
+        'page': '1',
+      });
+      api.responses.last.complete(result(['nuevo']));
+      await current;
+      expect(state.busy, isFalse);
+      api.responses.first.complete(
+        result(['anterior'], more: true, warning: 'antigua'),
+      );
+      await old;
+      expect(state.jobs.single.id, 'nuevo');
+      expect(state.query, 'Analista');
+      expect(state.warning, isNull);
+      expect(state.more, isFalse);
+      expect(state.today, today);
+    });
+
+    test('un error anterior no detiene la búsqueda vigente', () async {
+      final old = state.search('Arquitectura', '');
+      final current = state.search('Ventas', '');
+      api.responses.first.completeError(Exception('error anterior'));
+      await old;
+      expect(state.error, isNull);
+      expect(state.busy, isTrue);
+      api.responses.last.complete(result([]));
+      await current;
+      expect(state.error, isNull);
+      expect(state.jobs, isEmpty);
+      expect(state.busy, isFalse);
+    });
+
+    test(
+      'la página siguiente mantiene filtros y evita duplicados y cargas paralelas',
+      () async {
+        await firstPage();
+        final next = state.search('', '', append: true);
+        await state.search('', '', append: true);
+        expect(api.requests, hasLength(2));
+        expect(api.requests.last, {
+          'q': 'Datos',
+          'city': 'Medellín',
+          'page': '2',
+        });
+        api.responses.last.complete(result(['2', '3', '3']));
+        await next;
+        expect(state.jobs.map((job) => job.id), ['1', '2', '3']);
+        expect(state.page, 2);
+        await state.search('', '', append: true);
+        expect(api.requests, hasLength(2));
+      },
+    );
+
+    test('el sondeo respeta cargas en curso y páginas ya añadidas', () async {
+      await firstPage();
+      final next = state.search('', '', append: true);
+      final background = state.search('', '', poll: true);
+      expect(api.requests, hasLength(2));
+      await background;
+      api.responses.last.complete(result(['3']));
+      await next;
+      final refresh = state.search('', '', poll: true);
+      expect(api.requests, hasLength(2));
+      await refresh;
+      expect(state.page, 2);
+      expect(state.jobs, hasLength(3));
+    });
+
+    test('ignora respuestas recibidas después de cerrar el modelo', () async {
+      final temporary = SearchResults(api);
+      final loading = temporary.search('Redes', 'Bogotá');
+      temporary.dispose();
+      api.responses.single.complete(result(['1']));
+      await loading;
+      expect(temporary.jobs, isEmpty);
+    });
+
+    test('una página tardía no se incorpora a la siguiente consulta', () async {
+      await firstPage();
+      final next = state.search('', '', append: true);
+      final replacement = state.search('Compras', 'Cali');
+      api.responses.last.complete(result(['4']));
+      await replacement;
+      api.responses[1].complete(result(['3']));
+      await next;
+      expect(state.jobs.single.id, '4');
+      expect(state.page, 1);
+    });
+
+    test(
+      'una carga parcial permite reintentar la misma página sin perder vacantes',
+      () async {
+        await firstPage();
+        final partial = state.search('', '', append: true);
+        api.responses.last.complete(
+          result([], warning: 'Servicio no disponible'),
+        );
+        await partial;
+        expect(state.warning, isNotEmpty);
+        expect(state.jobs, hasLength(2));
+        expect(state.more, isTrue);
+        final retry = state.search('', '', append: true);
+        expect(api.requests.last['page'], '2');
+        api.responses.last.complete(result(['3']));
+        await retry;
+        expect(state.warning, isNull);
+        expect(state.page, 2);
+      },
+    );
+
+    test(
+      'distingue fuentes pendientes, fallidas y resultados sin coincidencias',
+      () async {
+        final request = state.search('', '');
+        api.responses.single.complete({
+          ...result([]),
+          'sources': [
+            {'status': 'loading'},
+            {'status': 'stale'},
+          ],
+        });
+        await request;
+        expect(state.loading, isTrue);
+        expect(state.incomplete, isTrue);
+        final refresh = state.search('', '', poll: true);
+        api.responses.last.complete(result([]));
+        await refresh;
+        expect(state.loading, isFalse);
+        expect(state.incomplete, isFalse);
+        expect(state.jobs, isEmpty);
+      },
+    );
+
+    test('informa un error actual y lo limpia al volver a intentar', () async {
+      final request = state.search('', '');
+      api.responses.last.completeError(
+        Exception('Servicio temporalmente caído'),
+      );
+      await request;
+      expect(state.error, 'Servicio temporalmente caído');
+      expect(state.busy, isFalse);
+      await firstPage();
+      expect(state.error, isNull);
+    });
+  });
+
+  group('Vacantes y filtros', () {
+    final job = Job(vacancy('1'));
+
+    test('solo ofrece enlaces de postulación HTTPS en portales admitidos', () {
+      final row = vacancy('1');
+      for (final url in [
+        'http://jobs.lever.co/empleo',
+        'https://jobs.lever.co.otro.example/oferta',
+        'https://otro@jobs.lever.co/oferta',
+        'https://jobs.lever.co:8000/oferta',
+        'javascript:alert(1)',
+        'https://jobs.lever.co/ruta\\otra',
+      ]) {
+        (row['links'] as List).add({'url': url});
+      }
+      expect(Job(row).links.map((item) => item['publisher']), [
+        'Lever',
+        'Magneto',
+      ]);
+    });
+
+    test('muestra los rangos en pesos y evita presentar divisas como COP', () {
+      expect(job.salary, r'$3.000.000 – $4.000.000');
+      expect(
+        Job(vacancy('2', {'salaryMax': null})).salary,
+        r'Desde $3.000.000',
+      );
+      expect(
+        Job(vacancy('3', {'currency': 'USD'})).salary,
+        'Salario no informado',
+      );
+      expect(job.age(today), 'Ayer');
+      expect(job.expired(today), isFalse);
+      expect(job.expired(DateTime(2026, 9, 13)), isTrue);
+    });
+
+    test(
+      'acepta varias modalidades, agrupa por portal y exige todos los filtros',
+      () {
+        final filters = Filters()
+          ..toggle('mode', 'Remoto')
+          ..toggle('mode', 'Híbrido')
+          ..toggle('publisher', 'Magneto');
+        expect(filters.count, 3);
+        expect(filters.matches(job, today), isTrue);
+        final saved = Filters(filters.toJson());
+        saved.toggle('mode', 'Híbrido');
+        expect(saved.matches(job, today), isFalse);
+        expect(filters.count, 3);
+      },
+    );
+
+    test(
+      'ignora listas vacías y excluye fechas futuras al filtrar por hoy',
+      () {
+        final filters = Filters({'published': [], 'salary': []});
+        expect(filters.matches(job, today), isTrue);
+        filters.toggle('published', 'Hoy');
+        expect(
+          filters.matches(
+            Job(vacancy('2', {'published': '2026-09-12'})),
+            today,
+          ),
+          isTrue,
+        );
+        expect(
+          filters.matches(
+            Job(vacancy('3', {'published': '2026-09-13'})),
+            today,
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test('salario y fecha tienen selección única y límites inclusivos', () {
+      final filters = Filters()
+        ..toggle('salary', 'Desde 5 millones')
+        ..toggle('published', 'Hoy');
+      expect(filters.matches(job, today), isFalse);
+      filters.toggle('salary', 'Desde 3 millones');
+      expect(filters.matches(job, today), isFalse);
+      filters.toggle('published', 'Últimos 3 días');
+      expect(filters.count, 2);
+      expect(filters.matches(job, today), isTrue);
+      expect(
+        filters.matches(Job(vacancy('2', {'published': '2026-09-09'})), today),
+        isFalse,
+      );
+      expect(
+        filters.matches(Job(vacancy('3', {'salaryMin': null})), today),
+        isFalse,
+      );
+    });
+  });
+
+  group('Seguimiento local', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    test(
+      'guardados, búsqueda y estado se recuperan tras volver a abrir',
+      () async {
+        final job = Job(vacancy('1'));
+        final original = Notebook()
+          ..saveJob(job)
+          ..track(job, 'Postulado')
+          ..track(job, 'Entrevista');
+        original.searches.add({'query': 'Datos', 'city': 'Medellín'});
+        expect(await original.store(), isTrue);
+        final notebook = Notebook();
+        expect(await notebook.restore(), isTrue);
+        expect(notebook.saved.keys, ['1']);
+        expect(notebook.applied.keys, ['1']);
+        expect(notebook.steps['1'], 'Entrevista');
+        expect(notebook.searches.single['city'], 'Medellín');
+        notebook.saveJob(job);
+        expect(notebook.saved, isEmpty);
+        expect(notebook.applied, isNotEmpty);
+        notebook.track(job, '');
+        expect(notebook.applied, isEmpty);
+        expect(notebook.steps, isEmpty);
+      },
+    );
+
+    test('descarta ofertas locales sin enlaces válidos', () async {
+      final data = jsonEncode({
+        'saved': [
+          vacancy('1', {
+            'links': [
+              {'url': 'https://otro.example'},
+            ],
+          }),
+        ],
+        'applied': [],
+        'steps': {},
+        'searches': [],
+      });
+      SharedPreferences.setMockInitialValues({Notebook.key: data});
+      final notebook = Notebook();
+      expect(await notebook.restore(), isTrue);
+      expect(notebook.saved, isEmpty);
+    });
+
+    test('informa una copia dañada sin bloquear el inicio', () async {
+      SharedPreferences.setMockInitialValues({Notebook.key: 'texto inválido'});
+      expect(await Notebook().restore(), isFalse);
+    });
+  });
+}

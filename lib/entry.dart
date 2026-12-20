@@ -1,0 +1,878 @@
+import 'dart:math' as math;
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'design.dart';
+import 'details.dart';
+import 'jobs.dart';
+
+const night = Color(0xff071d24),
+    lime = Color(0xffd4fa83),
+    aqua = Color(0xff66ead1);
+const dim = Color(0xffb7cdce);
+
+class Account {
+  Account(this.api);
+  final JobApi api;
+  String storage = '', error = '';
+  Json? user;
+  final views = <String>{};
+
+  void accept(Json data) {
+    storage = data['storage'] ?? '';
+    user = data['user'] as Json?;
+    views
+      ..clear()
+      ..addAll((user?['views'] as List? ?? []).cast<String>());
+  }
+
+  Future<void> restore() async {
+    try {
+      accept(await api.get('/api/session'));
+    } catch (_) {
+      error = 'El servidor no está disponible. Inténtalo de nuevo.';
+    }
+  }
+
+  Future<Json> post(String action, Json data) async {
+    final res = await http
+        .post(
+          Uri.base.resolve('/api/$action'),
+          headers: {'Content-Type': 'application/json', 'X-Camello': '1'},
+          body: jsonEncode(data),
+        )
+        .timeout(const Duration(seconds: 35));
+    final response = jsonDecode(utf8.decode(res.bodyBytes)) as Json;
+    if (res.statusCode != 200) {
+      throw StateError(
+        response['message'] ?? 'No se pudo completar la solicitud.',
+      );
+    }
+    return response;
+  }
+
+  Future<void> signIn(bool register, Json values) async {
+    accept(await post(register ? 'register' : 'login', values));
+  }
+
+  Future<void> logout() async {
+    await post('logout', {});
+    user = null;
+    views.clear();
+  }
+}
+
+class Entrance extends StatefulWidget {
+  const Entrance({super.key, required this.api, required this.builder});
+  final JobApi api;
+  final Widget Function(Account, Future<void> Function()) builder;
+  @override
+  State<Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<Entrance> {
+  late final account = Account(widget.api);
+  late final market = SearchResults(widget.api);
+  bool? register;
+  @override
+  void initState() {
+    super.initState();
+    account.restore().then((_) {
+      if (mounted) setState(() {});
+    });
+    update();
+  }
+
+  Future<void> update() async {
+    await market.search('', '');
+    while (mounted && market.loading && market.error == null) {
+      await Future<void>.delayed(const Duration(seconds: 4));
+      if (mounted) await market.search('', '', poll: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    market.dispose();
+    super.dispose();
+  }
+
+  Future<void> logout() async {
+    try {
+      await account.logout();
+      if (mounted) {
+        setState(() => register = null);
+        update();
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(context, 'No se pudo cerrar la sesión. Vuelve a intentar.');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loggedIn = account.user != null;
+    return AnimatedSwitcher(
+      duration: Duration(
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 370,
+      ),
+      reverseDuration: const Duration(milliseconds: 150),
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween(begin: const Offset(.025, 0), end: Offset.zero)
+              .animate(
+                CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+              ),
+          child: child,
+        ),
+      ),
+      child: loggedIn
+          ? widget.builder(account, logout)
+          : register == null
+          ? Landing(
+              market: market,
+              open: (create) => setState(() => register = create),
+            )
+          : Registration(
+              account: account,
+              register: register!,
+              switchMode: (mode) => setState(() => register = mode),
+              success: () => setState(() {}),
+            ),
+    );
+  }
+}
+
+Widget wordmark() => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    const Icon(Icons.stacked_line_chart_rounded, color: lime, size: 34),
+    gap,
+    Text(
+      'Camello',
+      style: type(25, heavy, white).copyWith(letterSpacing: -1.25),
+    ),
+  ],
+);
+
+class Landing extends StatelessWidget {
+  const Landing({super.key, required this.market, required this.open});
+  final SearchResults market;
+  final void Function(bool) open;
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final narrow = size.width < 900;
+    final pad = narrow ? 22.0 : math.max(38.0, (size.width - 1220) / 2);
+    final hero = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.location_on_outlined, size: 17, color: aqua),
+            gap,
+            Flexible(
+              child: Text(
+                'EMPLEO EN COLOMBIA',
+                style: type(11, bold, aqua).copyWith(letterSpacing: 2),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(text: 'Tu próximo empleo,\n'),
+                const TextSpan(
+                  text: 'en un solo lugar.',
+                  style: TextStyle(color: lime),
+                ),
+              ],
+            ),
+            style: type(
+              68,
+              heavy,
+              white,
+            ).copyWith(height: 1.10, letterSpacing: -3.3),
+          ),
+        ),
+        const SizedBox(height: 22),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 510),
+          child: Text(
+            'Explora vacantes de los últimos siete días. Compara condiciones y lleva el control de tus postulaciones sin saltar de portal en portal.',
+            style: type(
+              narrow ? 15 : 18,
+              FontWeight.w500,
+              dim,
+            ).copyWith(height: 1.6),
+          ),
+        ),
+        const SizedBox(height: 32),
+        FilledButton(
+          onPressed: () => open(true),
+          style: FilledButton.styleFrom(
+            shape: const StadiumBorder(),
+            backgroundColor: lime,
+            foregroundColor: night,
+            padding: EdgeInsets.symmetric(
+              vertical: 20,
+              horizontal: narrow ? 19 : 26,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  'Iniciar mi búsqueda',
+                  style: type(16, heavy, night),
+                ),
+              ),
+              space,
+              const Icon(Icons.arrow_forward_rounded, size: 22),
+            ],
+          ),
+        ),
+      ],
+    );
+    final chart = ListenableBuilder(
+      listenable: market,
+      builder: (_, _) => Pulse(market: market),
+    );
+    return Scaffold(
+      backgroundColor: night,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: Container(
+            constraints: BoxConstraints(minHeight: size.height),
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            decoration: const BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(.64, -.17),
+                radius: .75,
+                colors: [Color(0xff103f41), night],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: narrow ? 78 : 96,
+                  child: Row(
+                    children: [
+                      wordmark(),
+                      const Spacer(),
+                      if (!narrow) ...[
+                        TextButton(
+                          onPressed: () => panel(context, HowItWorks()),
+                          child: Text(
+                            'Cómo funciona',
+                            style: type(14, medium, white),
+                          ),
+                        ),
+                        space,
+                        TextButton(
+                          onPressed: () => panel(context, Coverage(market)),
+                          child: Text(
+                            'Fuentes',
+                            style: type(14, medium, white),
+                          ),
+                        ),
+                        space,
+                      ],
+                      OutlinedButton(
+                        onPressed: () => open(false),
+                        style: OutlinedButton.styleFrom(
+                          shape: const StadiumBorder(),
+                          side: const BorderSide(color: Color(0xff496267)),
+                        ),
+                        child: Text(
+                          narrow ? 'Ingresar' : 'Iniciar sesión',
+                          style: type(14, bold, white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(color: Color(0xff274148), height: 1),
+                if (narrow) ...[
+                  const SizedBox(height: 34),
+                  hero,
+                  SizedBox(
+                    height: math.min(440.0, size.width * .9),
+                    child: chart,
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => panel(context, HowItWorks()),
+                        child: Text(
+                          'Cómo funciona',
+                          style: type(13, bold, white),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => panel(context, Coverage(market)),
+                        child: Text('Fuentes', style: type(13, bold, white)),
+                      ),
+                    ],
+                  ),
+                ] else
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: math.max(515.0, size.height - 253),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(flex: 53, child: hero),
+                        Expanded(
+                          flex: 47,
+                          child: SizedBox(
+                            height: math.min(
+                              620.0,
+                              math.max(490.0, size.height - 270),
+                            ),
+                            child: chart,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Divider(color: Color(0xff274148), height: 1),
+                const SizedBox(height: 26),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 24,
+                  runSpacing: 16,
+                  children: [
+                    Text(
+                      'PORTALES EN EL CATÁLOGO',
+                      style: type(10, bold, dim).copyWith(letterSpacing: 1.7),
+                    ),
+                    for (final title in [
+                      'Computrabajo',
+                      'Magneto',
+                      'elempleo.com',
+                      'SmartRecruiters',
+                      'Greenhouse',
+                      'Lever',
+                    ])
+                      Text(
+                        title,
+                        style: type(
+                          narrow ? 14 : 17,
+                          heavy,
+                          const Color(0xffb7d2cf),
+                        ).copyWith(letterSpacing: -.5),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  'Cobertura parcial. Confirma los requisitos y la disponibilidad en la fuente original.',
+                  style: type(12, medium, dim),
+                ),
+                const SizedBox(height: 22),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class HowItWorks extends StatelessWidget {
+  const HowItWorks({super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          dialogTitle(context, 'Cómo funciona'),
+          for (final entry in const {
+            '01   Define tu búsqueda':
+                'Elige profesión, ciudad y condiciones. También puedes empezar por las ofertas del día.',
+            '02   Revisa cada oportunidad':
+                'Comprobamos origen, fecha, enlace y vigencia declarada. No podemos confirmar cuántas personas aplicaron ni si el empleador responderá.',
+            '03   Decide y haz seguimiento':
+                'Las fichas que abres se marcan como vistas. Compara hasta tres, postúlate en el portal original y registra tu avance.',
+          }.entries) ...[
+            space,
+            Text(entry.key, style: type(16, bold, teal)),
+            gap,
+            Text(entry.value, style: type(14, medium, muted)),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class Pulse extends StatefulWidget {
+  const Pulse({super.key, required this.market});
+  final SearchResults market;
+  @override
+  State<Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
+  late final controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1300),
+  );
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.value = 1;
+    } else {
+      controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final market = widget.market;
+    final cities = <String, int>{};
+    for (final j in market.jobs) {
+      if (j.city != 'Colombia') {
+        cities.update(j.city, (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    final top = cities.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final ready = !market.loading && !market.busy && market.error == null;
+    return LayoutBuilder(
+      builder: (context, b) {
+        final d = math.min(b.maxWidth, b.maxHeight);
+        final scale = d < 370 ? 0.76 : 1.0;
+        return Center(
+          child: SizedBox.square(
+            dimension: d,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: Orbit(
+                        controller,
+                        top
+                            .take(3)
+                            .map(
+                              (e) => e.value / math.max(1, market.jobs.length),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      ready ? '${market.jobs.length}' : '···',
+                      style: type(d * .14, heavy, white).copyWith(height: 1.1),
+                    ),
+                    Text(
+                      ready
+                          ? 'ofertas recientes'
+                          : market.error == null
+                          ? 'consultando…'
+                          : 'sin conexión',
+                      style: type(14 * scale, bold, dim),
+                    ),
+                    if (ready && market.incomplete)
+                      Text('Muestra parcial', style: type(11, medium, lime)),
+                  ],
+                ),
+                if (ready)
+                  for (var i = 0; i < math.min(3, top.length); i++)
+                    Align(
+                      alignment: const [
+                        Alignment(.79, -.78),
+                        Alignment(-.98, .42),
+                        Alignment(.74, .81),
+                      ][i],
+                      child: FadeTransition(
+                        opacity: controller,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14 * scale,
+                            vertical: 11 * scale,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xf111363b),
+                            border: Border.all(color: const Color(0xff446064)),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 9 * scale,
+                                color: [lime, aqua, const Color(0xff9cbaff)][i],
+                              ),
+                              gap,
+                              Flexible(
+                                child: Text(
+                                  top[i].key,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: type(13 * scale, medium, white),
+                                ),
+                              ),
+                              gap,
+                              Text(
+                                '${top[i].value}',
+                                style: type(14 * scale, heavy, white),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Tres arcos de participación sobre una retícula radial. El tramo tenue
+/// representa las demás ubicaciones del catálogo.
+class Orbit extends CustomPainter {
+  Orbit(this.progress, this.weights) : super(repaint: progress);
+  final Animation<double> progress;
+  final List<double> weights;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = Curves.easeOutCubic.transform(progress.value);
+    final c = size.center(Offset.zero), r = size.width / 2;
+    final p = Paint()..style = PaintingStyle.stroke;
+    for (var i = 0; i < 6; i++) {
+      canvas.drawCircle(
+        c,
+        r * (.48 + i * .1),
+        p
+          ..strokeWidth = .7
+          ..color = const Color(0x223ed8b5),
+      );
+    }
+    for (var i = 0; i < 96; i++) {
+      final angle = 2 * math.pi * i / 96;
+      final v = Offset(math.cos(angle), math.sin(angle));
+      canvas.drawLine(
+        c + v * r * .443,
+        c + v * r * (i % 4 == 0 ? 0.475 : .46),
+        p
+          ..strokeWidth = 1
+          ..color = const Color(0x795c9f9a),
+      );
+    }
+    final dot = Paint();
+    for (var band = 0; band < 34; band++) {
+      final depth = band / 34;
+      for (var i = 0; i < 186; i++) {
+        final a = 2 * math.pi * i / 186;
+        final wave =
+            math.sin(a * 3 + depth * 3.5 + t * 1.2) * .079 +
+            math.cos(a * 5 - depth * 3) * .038;
+        final rr = r * (.63 + depth * .23 + wave) * (.7 + .3 * t);
+        final strength =
+            .18 + .7 * math.pow(math.cos(a * 2.5 + depth * 1.7), 2);
+        final color = Color.lerp(
+          aqua,
+          lime,
+          .5 + .5 * math.sin(a * 2 + depth * 3),
+        )!;
+        canvas.drawCircle(
+          c + Offset(math.cos(a), math.sin(a)) * rr,
+          r * (.0021 + depth * .0023),
+          dot..color = color.withValues(alpha: strength * t),
+        );
+      }
+    }
+    final circle = Rect.fromCircle(center: c, radius: r * .404);
+    p
+      ..strokeWidth = r * .027
+      ..color = const Color(0xff24464a)
+      ..strokeCap = StrokeCap.butt;
+    canvas.drawCircle(c, r * .404, p);
+    var start = -math.pi * .5;
+    for (var i = 0; i < weights.length; i++) {
+      final arc = weights[i] * math.pi * 2 * t;
+      canvas.drawArc(
+        circle,
+        start,
+        math.max(0.0, arc - .019),
+        false,
+        p..color = [lime, aqua, const Color(0xff9cbaff)][i],
+      );
+      start += arc;
+    }
+  }
+
+  @override
+  bool shouldRepaint(Orbit old) => true;
+}
+
+class Registration extends StatefulWidget {
+  const Registration({
+    super.key,
+    required this.account,
+    required this.register,
+    required this.switchMode,
+    required this.success,
+  });
+  final Account account;
+  final bool register;
+  final ValueChanged<bool?> switchMode;
+  final VoidCallback success;
+  @override
+  State<Registration> createState() => _RegistrationState();
+}
+
+class _RegistrationState extends State<Registration> {
+  final name = TextEditingController(),
+      email = TextEditingController(),
+      cc = TextEditingController(),
+      password = TextEditingController();
+  bool busy = false, consent = false, hidden = true;
+  String error = '';
+  @override
+  void dispose() {
+    for (final c in [name, email, cc, password]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> send() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await widget.account.signIn(widget.register, {
+        'email': email.text.trim(),
+        'password': password.text,
+        if (widget.register) ...{
+          'document': cc.text.trim(),
+          'name': name.text.trim(),
+          'consent': consent,
+        },
+      });
+      if (mounted) widget.success();
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e is StateError
+              ? e.message
+              : 'No se pudo contactar al servidor. Vuelve a intentarlo.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget field(
+    String label,
+    TextEditingController c,
+    TextInputType kind, {
+    bool secret = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: TextField(
+      controller: c,
+      keyboardType: kind,
+      obscureText: secret && hidden,
+      enableSuggestions: !secret,
+      autocorrect: false,
+      enabled: !busy,
+      textInputAction: secret ? TextInputAction.done : TextInputAction.next,
+      onSubmitted: secret ? (_) => send() : null,
+      style: type(14, medium),
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(borderRadius: smallCorners),
+        enabledBorder: const OutlineInputBorder(
+          borderRadius: smallCorners,
+          borderSide: BorderSide(color: border),
+        ),
+        suffixIcon: secret
+            ? IconButton(
+                tooltip: 'Mostrar u ocultar contraseña',
+                onPressed: () => setState(() => hidden = !hidden),
+                icon: Icon(
+                  hidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+              )
+            : null,
+      ),
+    ),
+  );
+  @override
+  Widget build(BuildContext context) {
+    final create = widget.register;
+    return Scaffold(
+      backgroundColor: night,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 510),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      wordmark(),
+                      TextButton.icon(
+                        onPressed: busy ? null : () => widget.switchMode(null),
+                        icon: const Icon(Icons.west_rounded, color: dim),
+                        label: Text('Volver', style: type(13, bold, white)),
+                      ),
+                    ],
+                  ),
+                  space,
+                  Surface(
+                    padding: MediaQuery.sizeOf(context).width < 500 ? 18 : 32,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          create ? 'Crea tu perfil' : 'Qué bueno verte',
+                          style: type(27, heavy),
+                        ),
+                        gap,
+                        Text(
+                          create
+                              ? 'Recuerda las ofertas que ya abriste y organiza tus próximos pasos.'
+                              : 'Ingresa para continuar tu búsqueda.',
+                          style: type(14, medium, muted),
+                        ),
+                        if (widget.account.storage == 'Local') ...[
+                          gap,
+                          Text(
+                            'Modo local · El perfil se guarda solo en este equipo.',
+                            style: type(12, bold, teal),
+                          ),
+                        ],
+                        space,
+                        if (create)
+                          field('Nombre completo', name, TextInputType.name),
+                        field(
+                          'Correo electrónico',
+                          email,
+                          TextInputType.emailAddress,
+                        ),
+                        if (create)
+                          field(
+                            'Cédula de ciudadanía',
+                            cc,
+                            TextInputType.number,
+                          ),
+                        field(
+                          create
+                              ? 'Contraseña · mínimo 12 caracteres'
+                              : 'Contraseña',
+                          password,
+                          TextInputType.visiblePassword,
+                          secret: true,
+                        ),
+                        if (create) ...[
+                          Text(
+                            'Usamos una huella protegida de la cédula para evitar duplicados. No conservamos el número ni comprobamos tu identidad ante la Registraduría.',
+                            style: type(12, medium, muted),
+                          ),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: consent,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              'Autorizo guardar mi perfil y el historial de ofertas abiertas para personalizar la búsqueda.',
+                              style: type(12.5, medium),
+                            ),
+                            onChanged: busy
+                                ? null
+                                : (v) => setState(() => consent = v == true),
+                          ),
+                          gap,
+                        ],
+                        if (error.isNotEmpty) ...[
+                          Text(
+                            error,
+                            style: type(13, bold, Colors.red.shade800),
+                          ),
+                          gap,
+                        ],
+                        FilledButton(
+                          onPressed: busy ? null : send,
+                          child: Text(
+                            busy
+                                ? 'Un momento…'
+                                : create
+                                ? 'Crear perfil y explorar'
+                                : 'Ingresar a Camello',
+                          ),
+                        ),
+                        gap,
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  setState(() {
+                                    error = '';
+                                    password.clear();
+                                    cc.clear();
+                                  });
+                                  widget.switchMode(!create);
+                                },
+                          child: Text(
+                            create
+                                ? 'Ya tengo cuenta · Iniciar sesión'
+                                : 'Crear una cuenta',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

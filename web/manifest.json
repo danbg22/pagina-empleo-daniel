@@ -1,0 +1,9 @@
+{
+  "name": "Camello · Empleo en Colombia",
+  "short_name": "Camello",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f6f8fa",
+  "theme_color": "#00796b",
+  "icons": [{"src":"marca.svg","sizes":"any","type":"image/svg+xml"}]
+}

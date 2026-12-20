@@ -1,0 +1,157 @@
+"""Servidor local de Camello para un Codespace privado o equipo personal."""
+import argparse
+import gzip
+import json
+from http.cookies import SimpleCookie, CookieError
+from .profiles import Sessions, load_profiles
+from .firebase_auth import FirebaseError
+import mimetypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import re
+from urllib.parse import parse_qs, urlsplit
+
+from .catalog import Busy, Catalog
+
+WEB = Path(__file__).resolve().parent.parent / "build" / "web"
+
+
+def parameters(url):
+    values = parse_qs(url, max_num_fields=3, errors="strict", keep_blank_values=True)
+    if set(values) - {"q", "city", "page"} or any(len(v) != 1 for v in values.values()):
+        raise ValueError()
+    args = tuple(" ".join(values.get(k, [""])[0].split()) for k in ("q", "city"))
+    if any(len(v) > limit or re.search(r"[^\w .,#&+()/'áéíóúñü-]", v)
+           for v, limit in zip(args, (90, 60))):
+        raise ValueError()
+    page = int(values.get("page", ["1"])[0])
+    if not 1 <= page <= 20:
+        raise ValueError()
+    return *args, page
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Camello"
+    sys_version = ""
+
+    def setup(self):
+        self.request.settimeout(15)
+        super().setup()
+
+    def log_message(self, *args):
+        pass  # No guardar los términos buscados ni la IP.
+
+    def send_data(self, body, content_type, status=200):
+        self.send_response(status)
+        cookie = getattr(self, "cookie", None)
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store" if "application/json" in content_type else "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "base-uri 'self'; form-action 'none'; img-src 'self' data: blob:; "
+            "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
+            "style-src 'self' 'unsafe-inline'")
+        if len(body) > 2048 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            body = gzip.compress(body, compresslevel=2)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def result(self, data, status=200):
+        self.send_data(json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8", status)
+
+    def session_id(self):
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return ""
+        return cookies["camello_session"].value if "camello_session" in cookies else ""
+
+    def do_POST(self):
+        try:
+            if (self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+                    or self.headers.get("X-Camello") != "1"
+                    or self.headers.get_content_type() != "application/json"):
+                return self.result({}, 403)
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096 or self.headers.get("Transfer-Encoding"):
+                return self.result({}, 413)
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError()
+            if self.path not in ("/api/register", "/api/login", "/api/logout", "/api/view"):
+                return self.result({}, 404)
+            result, sid = self.server.sessions.handle(self.session_id(), self.path[5:], data)
+            if sid is not None:
+                secure = "" if self.headers.get("Host","").split(":")[0] in {"localhost","127.0.0.1"} else "; Secure"
+                self.cookie = f"camello_session={sid}; HttpOnly; SameSite=Strict; Path=/" + secure
+                if not sid:
+                    self.cookie += "; Max-Age=0"
+            return self.result(result)
+        except FirebaseError as exc:
+            return self.result({"message": exc.message}, exc.status)
+        except (ValueError, RecursionError):
+            return self.result({}, 400)
+        except Exception:
+            return self.result({"message": "No se pudo actualizar el perfil."}, 503)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        try:
+            parts = urlsplit(self.path)
+            if parts.netloc or parts.scheme:
+                raise ValueError()
+            if parts.path.startswith("/api/"):
+                if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                    return self.result({}, 403)
+                if parts.path == "/api/session":
+                    return self.result(self.server.sessions.public(self.session_id()))
+                if parts.path == "/api/jobs":
+                    return self.result(self.server.catalog.search(*parameters(parts.query)))
+                if re.fullmatch(r"/api/detail/[0-9a-f]{24}", parts.path):
+                    return self.result(self.server.catalog.detail(parts.path.split("/")[-1]))
+                return self.result({}, 404)
+            path = (WEB / (parts.path.lstrip("/") or "index.html")).resolve()
+            if not path.is_relative_to(WEB) or not path.is_file() or path.suffix == ".map":
+                return self.result({}, 404)
+            mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+            return self.send_data(path.read_bytes(), mime)
+        except Busy:
+            return self.result({}, 429)
+        except KeyError:
+            return self.result({}, 404)
+        except ValueError:
+            return self.result({}, 400)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return
+        except Exception:
+            return self.result({}, 502)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8090)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.sessions = Sessions(*load_profiles())
+        server.catalog = Catalog()
+        server.catalog.run()
+        print(f"Camello disponible en http://127.0.0.1:{args.port}", flush=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
