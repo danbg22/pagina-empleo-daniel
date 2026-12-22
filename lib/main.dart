@@ -27,7 +27,8 @@ class Camello extends StatelessWidget {
     theme: camelloTheme(),
     home: Entrance(
       api: api,
-      builder: (account, logout, openProfile) => Home(
+      builder: (account, logout, openProfile, market) => Home(
+        initial: market,
         api: api,
         account: account,
         logout: logout,
@@ -44,7 +45,9 @@ class Home extends StatefulWidget {
     required this.account,
     required this.logout,
     required this.openProfile,
+    this.initial,
   });
+  final SearchResults? initial;
   final Account account;
   final void Function(bool create) openProfile;
   final Future<void> Function() logout;
@@ -87,14 +90,19 @@ class _HomeState extends State<Home> {
   final comparison = <String, Job>{};
   Filters filters = Filters();
   int tab = 0, limit = 12;
-  String sort = sorts[1];
+  String sort = sorts[0];
   Timer? poll;
 
   @override
   void initState() {
     super.initState();
     results.addListener(changed);
-    results.search('', '');
+    if (widget.initial?.jobs.isNotEmpty ?? false) {
+      results.adopt(widget.initial!);
+      changed();
+    } else {
+      results.search('', '');
+    }
     book.restore().then((ok) {
       if (!mounted) return;
       setState(() => savedCount = book.saved.length);
@@ -147,7 +155,7 @@ class _HomeState extends State<Home> {
     city.clear();
     viewed = "Todas";
     filters = Filters();
-    sort = sorts[1];
+    sort = sorts[0];
     submit();
   }
 
@@ -711,7 +719,11 @@ class _HomeState extends State<Home> {
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12,
         children: [
-          Text(countLabel(count), style: type(narrow ? 21 : 24, heavy)),
+          Text(
+            count == 0 && (results.busy || results.loading)
+                ? 'Buscando ofertas…'
+                : countLabel(count),
+            style: type(narrow ? 21 : 24, heavy)),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [

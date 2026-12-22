@@ -116,7 +116,8 @@ def _himalayas(fetch):
     if not rows and failed:
         raise ValueError("Himalayas no respondió")
     result = _Results(rows.values())
-    result.failed = (HIMALAYAS,) if failed else ()
+    # Sin clave, el portal limita las consultas. Una muestra amplia es suficiente.
+    result.failed = (HIMALAYAS,) if failed and len(rows) < 200 else ()
     return result
 
 

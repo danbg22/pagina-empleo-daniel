@@ -203,7 +203,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(Camello(api: GuestApi()));
+    final api = GuestApi();
+    await tester.pumpWidget(Camello(api: api));
     await tester.pump(const Duration(seconds: 1));
     // La portada tiene una animación continua, así que no se espera a que pare.
     await tester.tap(find.text('Iniciar mi búsqueda'));
@@ -211,6 +212,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(find.byType(JobCard), findsWidgets);
+    // La portada ya descargó el catálogo. No se pide de nuevo al entrar.
+    expect(api.queries.length, 1);
     expect(find.text('Crea tu perfil'), findsNothing);
     await tap(tester, find.byTooltip('Guardar empleo'));
     expect(find.text('Crear perfil'), findsOneWidget);
