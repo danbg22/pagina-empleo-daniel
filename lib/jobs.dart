@@ -22,7 +22,70 @@ const salaryOptions = {
   'Desde 8 millones': 8,
 };
 const recency = {'Hoy': 1, 'Últimos 3 días': 3, 'Últimos 7 días': 7};
+const practiceFilter = 'Prácticas';
+const noExperience = 'Sin experiencia';
+const unspecified = 'Sin especificar';
+const experienceGroups = [
+  noExperience,
+  'Hasta 1 año',
+  '2 a 3 años',
+  '4 años o más',
+];
+
+/// Áreas simples. Se deducen del cargo y, si no basta, del sector publicado.
+/// El orden importa: gana la primera coincidencia.
+final areas = <String, RegExp>{
+  'Legal': RegExp(r'\b(derecho|abogad|juridic|legal|judica)'),
+  'Talento humano y SST': RegExp(
+    r'\b(talento humano|recursos humanos|gestion humana|seleccion de|nomina|sst|hseq?|seguridad y salud|psicolog)',
+  ),
+  'Salud': RegExp(
+    r'\b(salud|medic[oa]s?\b|enfermer|odontolog|terapeuta|fisioterap|farmac|bacteriolog|laboratorio clinico|instrumentador|optometr)',
+  ),
+  'Educación': RegExp(r'\b(docente|profesor|educa|instructor|formador|pedagog)'),
+  'Mercadeo, diseño y medios': RegExp(
+    r'\b(mercadeo|marketing|disen|comunicacion social|comunicaciones|publicidad|audiovisual|contenido|community)',
+  ),
+  'Tecnología y datos': RegExp(
+    r'\b(software|sistemas|datos|data|developer|desarrollador|programador|devops|informatic|telecomunicaciones|soporte tecnico|analytics|qa)\b',
+  ),
+  'Hotelería y cocina': RegExp(
+    r'\b(cocin|meser|hotel|gastronom|restaurante|barista|panader|chef|alojamiento|camarer)',
+  ),
+  'Logística y transporte': RegExp(
+    r'\b(logistic|conductor|bodega|almacen|transporte|inventario|mensajer|compras|supply|comercio exterior|montacarg)',
+  ),
+  'Administración y finanzas': RegExp(
+    r'\b(administrativ|administracion|contab|contador|contadur|financ|tesorer|cartera|secretari|recepcion|archivo|gestion documental|auditor|facturacion)',
+  ),
+  'Ventas y servicio al cliente': RegExp(
+    r'\b(ventas?|comercial|asesor|call center|contact center|cliente|vendedor|impulsador|cajer|mercaderist|consumidor)',
+  ),
+  'Producción y mantenimiento': RegExp(
+    r'\b(operari|produccion|mantenimiento|operador|soldador|manufactura|calidad|mecanizado|confeccion|electromecanic)',
+  ),
+  'Ingeniería y construcción': RegExp(
+    r'\b(ingenier|obra|civil|construccion|arquitect|electric|mecanic|topograf|minas|geolog)',
+  ),
+  'Aseo y seguridad': RegExp(
+    r'\b(aseo|vigilan|servicios generales|guarda|escolta|jardiner)',
+  ),
+};
+const otherArea = 'Otras áreas';
+
+String fold(String text) {
+  const from = 'áéíóúüñ', to = 'aeiouun';
+  final lower = text.toLowerCase();
+  final out = StringBuffer();
+  for (final char in lower.split('')) {
+    final i = from.indexOf(char);
+    out.write(i < 0 ? char : to[i]);
+  }
+  return out.toString();
+}
+
 const filterNames = {
+  'practice': 'Prácticas y aprendizaje',
   'mode': 'Modalidad',
   'salary': 'Salario mensual (COP)',
   'published': 'Fecha de publicación',
@@ -98,6 +161,54 @@ class Job {
       .cast<Json>()
       .where((l) => allowedJobUrl(l['url'] as String))
       .toList();
+  bool get isPractice => field('practice').isNotEmpty;
+  bool get hasCompany =>
+      company.isNotEmpty && company != 'Empresa no informada';
+
+  /// Los portales informan meses, años o niveles. Aquí quedan en cuatro grupos.
+  late final String experience = switch (field('experience')) {
+    '' => isPractice ? noExperience : '',
+    '0 meses reportados' || 'Practicante' => noExperience,
+    'Principiante' => experienceGroups[1],
+    'Intermedio' => experienceGroups[2],
+    'Intermedio a avanzado' || 'Directivo' => experienceGroups[3],
+    final text => _experienceGroup(text),
+  };
+  static String _experienceGroup(String text) {
+    final match = RegExp(r'^(\d+) (mes|año)').firstMatch(text);
+    if (match == null) return '';
+    final months = int.parse(match[1]!) * (match[2] == 'mes' ? 1 : 12);
+    if (months == 0) return noExperience;
+    if (months < 24) return experienceGroups[1];
+    return experienceGroups[months < 48 ? 2 : 3];
+  }
+
+  String get experienceLabel =>
+      field('experience') == '0 meses reportados' ? noExperience : field('experience');
+
+  late final String area = () {
+    final name = fold(title);
+    for (final e in areas.entries) {
+      if (e.value.hasMatch(name)) return e.key;
+    }
+    final sector = fold(field('category'));
+    for (final e in areas.entries) {
+      if (e.value.hasMatch(sector)) return e.key;
+    }
+    return otherArea;
+  }();
+
+  /// Valor con el que esta oferta entra en cada filtro.
+  String filterValue(String key) {
+    final value = switch (key) {
+      'practice' => isPractice ? practiceFilter : '',
+      'experience' => experience,
+      'category' => area,
+      _ => field(key),
+    };
+    return value.isEmpty && key != 'practice' ? unspecified : value;
+  }
+
   DateTime? get published => DateTime.tryParse(field('published'));
   int? get publishedAt =>
       data['publishedAt'] is int ? data['publishedAt'] as int : null;
@@ -134,7 +245,16 @@ class Filters {
   Filters([Json? initial]) {
     initial?.forEach((k, list) {
       if (filterNames.containsKey(k) && list is List && list.isNotEmpty) {
-        selected[k] = list.cast<String>().toSet();
+        final values = list.cast<String>().toSet();
+        // Descartar opciones de búsquedas guardadas con los filtros anteriores.
+        final known = switch (k) {
+          'experience' => {...experienceGroups, unspecified},
+          'category' => {...areas.keys, otherArea},
+          'practice' => {practiceFilter},
+          _ => null,
+        };
+        if (known != null) values.retainAll(known);
+        if (values.isNotEmpty) selected[k] = values;
       }
     });
   }
@@ -142,6 +262,7 @@ class Filters {
   Json toJson() => {
     for (final e in selected.entries) e.key: e.value.toList()..sort(),
   };
+  bool get practices => selected.containsKey('practice');
   int get count => selected.values.fold(0, (a, b) => a + b.length);
 
   void toggle(String key, String value) {
@@ -172,7 +293,7 @@ class Filters {
             return false;
           }
         default:
-          if (!e.value.contains(job.field(e.key))) return false;
+          if (!e.value.contains(job.filterValue(e.key))) return false;
       }
     }
     return true;
@@ -208,7 +329,7 @@ class SearchResults extends ChangeNotifier {
   DateTime today = todayInColombia();
   String query = '', city = '';
   String? error, warning;
-  bool busy = false, more = false;
+  bool busy = false, more = false, practices = false;
   int _request = 0, page = 1;
   int refreshSeconds = 300;
   bool get loading => sources.any((e) => e['status'] == 'loading');
@@ -224,6 +345,7 @@ class SearchResults extends ChangeNotifier {
   Future<void> search(
     String term,
     String place, {
+    bool? practices,
     bool append = false,
     bool poll = false,
   }) async {
@@ -234,6 +356,7 @@ class SearchResults extends ChangeNotifier {
     if (!append && !poll) {
       query = term.trim();
       city = place.trim();
+      this.practices = practices ?? this.practices;
       jobs = [];
       warning = null;
       more = false;
@@ -247,6 +370,7 @@ class SearchResults extends ChangeNotifier {
         'q': query,
         'city': city,
         'page': '$target',
+        if (this.practices) 'practices': '1',
       });
       if (request != _request) return;
       sources = (result['sources'] as List).cast<Json>();
@@ -276,7 +400,7 @@ class SearchResults extends ChangeNotifier {
   }
 }
 
-/// Solo datos de este navegador. No hay cuentas ni credenciales de terceros.
+/// Solo datos de este navegador. Sin perfil, `uid` queda vacío.
 class Notebook {
   Notebook([this.uid = '']);
   final String uid;
@@ -285,6 +409,7 @@ class Notebook {
   final applied = <String, Job>{};
   final steps = <String, String>{};
   final searches = <Json>[];
+  final views = <String>{};
   static const key = 'camello.v1';
 
   Future<bool> restore() async {
@@ -303,10 +428,26 @@ class Notebook {
       }
       steps.addAll((json['steps'] as Json).cast<String, String>());
       searches.addAll((json['searches'] as List).cast<Json>());
+      views.addAll((json['views'] as List? ?? []).cast<String>());
       return true;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Pasa a un perfil lo que se guardó antes de crearlo.
+  void merge(Notebook other) {
+    for (final e in other.saved.entries) {
+      saved.putIfAbsent(e.key, () => e.value);
+    }
+    for (final e in other.applied.entries) {
+      if (applied.containsKey(e.key)) continue;
+      applied[e.key] = e.value;
+      steps[e.key] = other.steps[e.key] ?? applicationSteps.first;
+    }
+    final known = searches.map(jsonEncode).toSet();
+    searches.addAll(other.searches.where((e) => known.add(jsonEncode(e))));
+    views.addAll(other.views);
   }
 
   void saveJob(Job job) {
@@ -333,6 +474,7 @@ class Notebook {
           'applied': applied.values.map((j) => j.data).toList(),
           'steps': steps,
           'searches': searches,
+          'views': views.toList(),
         }),
       );
     } catch (_) {

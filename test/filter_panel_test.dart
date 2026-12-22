@@ -2,11 +2,12 @@ import 'package:empleo_colombia/design.dart';
 import 'package:empleo_colombia/discovery.dart';
 import 'package:empleo_colombia/jobs.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final examples = [
   Job({
+    'title': 'Practicante',
+    'practice': 'Práctica o pasantía',
     'mode': 'Remoto',
     'category':
         'Actividades de atención de la salud humana y de asistencia social',
@@ -18,21 +19,19 @@ final examples = [
       },
     ],
   }),
-  Job({'mode': 'Remoto'}),
-  Job({'mode': 'Presencial'}),
+  Job({'mode': 'Remoto', 'links': []}),
+  Job({'mode': 'Presencial', 'links': []}),
 ];
 
-Future<void> panel(
+Future<void> show(
   WidgetTester tester,
   Filters filters, {
   double width = 1200,
   double scale = 1,
-  VoidCallback? onChange,
 }) async {
   tester.view.physicalSize = Size(width, 880);
   tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
       theme: camelloTheme(),
@@ -49,10 +48,10 @@ Future<void> panel(
             builder: (_, setState) => DiscoveryFilters(
               jobs: examples,
               filters: filters,
-              onChanged: () {
-                onChange?.call();
-                setState(() {});
-              },
+              onChanged: () => setState(() {}),
+              count: () => examples
+                  .where((j) => filters.matches(j, DateTime(2026, 12, 21)))
+                  .length,
             ),
           ),
         ),
@@ -73,103 +72,62 @@ Finder option(String field, String value) =>
     find.byKey(ValueKey('option-$field-$value'));
 
 void main() {
-  testWidgets('Expone filtros sin desplegar listas antes del toque', (
-    tester,
-  ) async {
-    await panel(tester, Filters());
-    for (final field in filterNames.keys) {
-      expect(chip(field), findsOneWidget);
-    }
-    expect(find.text('Remoto'), findsNothing);
-    expect(find.text('Magneto'), findsNothing);
-    await tap(tester, chip('contract'));
-    expect(find.text('Sin datos en estas ofertas'), findsOneWidget);
-    await tap(tester, find.text('Listo'));
-    expect(find.text('Sin datos en estas ofertas'), findsNothing);
-  });
-
-  testWidgets('Cuenta modalidades, admite varias y limpia la selección', (
+  testWidgets('Los filtros rápidos se activan y se quitan con un toque', (
     tester,
   ) async {
     final filters = Filters();
-    var changes = 0;
-    await panel(tester, filters, onChange: () => changes++);
+    await show(tester, filters);
+    for (final key in ['practice', 'experience', 'mode']) {
+      await tap(tester, chip(key));
+    }
+    expect(filters.toJson(), {
+      'practice': [practiceFilter],
+      'experience': [noExperience],
+      'mode': ['Remoto'],
+    });
     await tap(tester, chip('mode'));
-    expect(find.text('2'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
-    await tap(tester, option('mode', 'Remoto'));
-    await tap(tester, option('mode', 'Presencial'));
-    expect(filters.selected['mode'], {'Presencial', 'Remoto'});
-    expect(find.byIcon(Icons.check_box_rounded), findsNWidgets(2));
-    await tap(tester, find.text('Listo'));
-    expect(find.text('Modalidad · 2'), findsOneWidget);
-    expect(find.text('Remoto'), findsNothing);
+    expect(filters.count, 2);
     await tap(tester, find.text('Limpiar filtros'));
     expect(filters.count, 0);
-    expect(changes, 3);
   });
 
-  testWidgets('Escape cierra el menú y conserva el filtro', (tester) async {
+  testWidgets('Salario y fecha admiten una sola opción', (tester) async {
     final filters = Filters();
-    await panel(tester, filters, width: 768);
-    await tap(tester, chip('mode'));
-    await tap(tester, option('mode', 'Remoto'));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.text('Listo'), findsNothing);
-    expect(filters.selected['mode'], {'Remoto'});
-    await tap(tester, find.byTooltip('Quitar Modalidad'));
-    expect(filters.count, 0);
-  });
-
-  testWidgets('Permite un solo intervalo salarial y hasta 7 días', (
-    tester,
-  ) async {
-    final filters = Filters();
-    await panel(tester, filters, width: 320);
+    await show(tester, filters, width: 320);
     await tap(tester, chip('salary'));
     await tap(tester, option('salary', 'Desde 2 millones'));
     await tap(tester, chip('salary'));
     await tap(tester, option('salary', 'Desde 5 millones'));
+    expect(filters.selected['salary'], {'Desde 5 millones'});
     await tap(tester, chip('published'));
-    expect(find.text('Últimos 30 días'), findsNothing);
     await tap(tester, option('published', 'Hoy'));
     await tap(tester, chip('published'));
-    await tap(tester, option('published', 'Últimos 7 días'));
-    expect(filters.selected['salary'], {'Desde 5 millones'});
-    expect(filters.selected['published'], {'Últimos 7 días'});
-    await tap(tester, find.byTooltip('Quitar ${filterNames['published']}'));
+    await tap(tester, find.text('Cualquiera'));
     expect(filters.selected.keys, ['salary']);
   });
 
-  testWidgets(
-    'Mantiene valores sin resultados y todos los portales vinculados',
-    (tester) async {
-      final filters = Filters({
-        'mode': ['Híbrido'],
-      });
-      await panel(tester, filters, width: 390);
-      await tap(tester, chip('mode'));
-      expect(find.text('0'), findsOneWidget);
-      await tap(tester, option('mode', 'Híbrido'));
-      await tap(tester, find.text('Listo'));
-      expect(find.text('Híbrido'), findsNothing);
-      await tap(tester, chip('publisher'));
-      expect(find.text('Lever'), findsOneWidget);
-      await tap(tester, option('publisher', 'Magneto'));
-      expect(filters.selected['publisher'], {'Magneto'});
-    },
-  );
-
-  testWidgets('Admite nombres largos y texto ampliado en pantallas pequeñas', (
+  testWidgets('El panel cuenta ofertas y muestra lo elegido afuera', (
     tester,
   ) async {
     final filters = Filters();
-    await panel(tester, filters, width: 320, scale: 1.65);
-    await tap(tester, chip('category'));
-    final category = examples.first.field('category');
-    await tap(tester, option('category', category));
-    expect(filters.selected['category'], {category});
+    await show(tester, filters);
+    await tap(tester, chip('more'));
+    expect(find.text('Remoto  2'), findsOneWidget);
+    expect(find.text('Lever  1'), findsOneWidget);
+    expect(find.text('Ver 3 ofertas'), findsOneWidget);
+    await tap(tester, option('category', 'Salud'));
+    await tap(tester, option('mode', 'Presencial'));
+    expect(find.text('Sin coincidencias'), findsOneWidget);
+    await tap(tester, option('mode', 'Presencial'));
+    await tap(tester, find.text('Ver 1 oferta'));
+    expect(find.text('Más filtros · 1'), findsOneWidget);
+    await tap(tester, find.byTooltip('Quitar Salud'));
+    expect(filters.count, 0);
+  });
+
+  testWidgets('Admite texto ampliado en pantallas pequeñas', (tester) async {
+    await show(tester, Filters(), width: 320, scale: 1.65);
+    await tap(tester, chip('more'));
     expect(tester.takeException(), isNull);
   });
 }

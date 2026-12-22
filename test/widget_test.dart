@@ -52,6 +52,14 @@ class LocalApi implements JobApi {
   }
 }
 
+class GuestApi extends LocalApi {
+  @override
+  Future<Json> get(String path, [Map<String, String>? args]) async =>
+      path == '/api/session'
+      ? {'storage': 'Local', 'user': null}
+      : super.get(path, args);
+}
+
 class TestAccount extends Account {
   TestAccount(super.api) {
     accept({
@@ -92,7 +100,9 @@ void main() {
         supportedLocales: const [Locale('es', 'CO')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: camelloTheme(),
-        home: Home(api: api, account: TestAccount(api), logout: () async {}),
+        home: Home(api: api, account: TestAccount(api), logout: () async {},
+          openProfile: (_) {},
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -130,15 +140,14 @@ void main() {
   ) async {
     final api = await start(tester, 1280);
     await tap(tester, find.byKey(const ValueKey('career')));
-    await tester.enterText(find.byType(TextField).first, 'laboratorio');
+    await tester.enterText(find.byKey(const ValueKey('career')), 'laboratorio');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    await tap(tester, find.byKey(const ValueKey('city')));
-    await tap(tester, find.widgetWithText(ActionChip, 'Barranquilla'));
-    await tap(tester, find.byKey(const ValueKey('filter-mode')));
-    await tap(tester, find.text('Híbrido'));
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Elegir ciudad'));
+    await tap(tester, find.widgetWithText(PopupMenuItem<String>, 'Barranquilla'));
+    await tap(tester, find.byKey(const ValueKey('filter-more')));
+    await tap(tester, find.byKey(const ValueKey('option-mode-Híbrido')));
+    await tap(tester, find.text('Ver 1 oferta'));
     expect(find.text('1 oferta'), findsOneWidget);
     await tap(tester, find.text('Guardar búsqueda'));
     await tap(tester, find.text('Mis búsquedas'));
@@ -174,6 +183,38 @@ void main() {
     await tap(tester, find.byTooltip('Vaciar comparación'));
     expect(find.text('Comparar'), findsNWidgets(2));
   });
+  testWidgets('Las prácticas se consultan aparte', (tester) async {
+    final api = await start(tester, 1280);
+    await tap(tester, find.byKey(const ValueKey('filter-practice')));
+    expect(api.queries.last['practices'], '1');
+    await tap(tester, find.byKey(const ValueKey('filter-practice')));
+    expect(api.queries.last.containsKey('practices'), isFalse);
+  });
+  testWidgets('Se entra sin registro y el perfil se ofrece al guardar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(Camello(api: GuestApi()));
+    await tester.pump(const Duration(seconds: 1));
+    // La portada tiene una animación continua, así que no se espera a que pare.
+    await tester.tap(find.text('Iniciar mi búsqueda'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byType(JobCard), findsWidgets);
+    expect(find.text('Crea tu perfil'), findsNothing);
+    await tap(tester, find.byTooltip('Guardar empleo'));
+    expect(find.text('Crear perfil'), findsOneWidget);
+    await tap(tester, find.text('Crear perfil'));
+    expect(find.text('Crea tu perfil'), findsOneWidget);
+    await tap(tester, find.text('Volver'));
+    await tap(tester, find.text('Guardados'));
+    expect(find.byType(JobCard), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final width in [320.0, 390.0, 768.0, 920.0, 1065.0]) {
     testWidgets('Ofertas y panel de detalle a $width px', (tester) async {
       await start(tester, width);
@@ -181,12 +222,11 @@ void main() {
       await tap(tester, find.text('Auxiliar de laboratorio 1'));
       expect(find.text('Detalle de la oferta'), findsOneWidget);
       await tap(tester, find.byTooltip('Cerrar'));
-      if (width < 720) await tap(tester, find.text('Ajustar condiciones'));
-      await tap(tester, find.byKey(const ValueKey('filter-mode')));
-      await tap(tester, find.text('Presencial').first);
-      await tester.tapAt(const Offset(10, 10));
-      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const ValueKey('filter-more')));
+      await tap(tester, find.byKey(const ValueKey('option-mode-Presencial')));
+      await tap(tester, find.text('Ver 1 oferta'));
       expect(find.byType(JobCard), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 }

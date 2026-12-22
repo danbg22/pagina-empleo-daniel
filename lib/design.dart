@@ -8,6 +8,10 @@ const ink = Color(0xff142e39),
 const border = Color(0xffdfe7ea),
     mint = Color(0xffe5f6f1),
     paper = Color(0xfff6f8fa);
+const night = Color(0xff071d24),
+    lime = Color(0xffd4fa83),
+    aqua = Color(0xff66ead1),
+    dim = Color(0xffb7cdce);
 const white = Colors.white;
 const gap = SizedBox(width: 8, height: 8);
 const space = SizedBox(width: 16, height: 16);
@@ -154,6 +158,23 @@ class Surface extends StatelessWidget {
   );
 }
 
+IconData areaIcon(String area) => switch (area) {
+  'Legal' => Icons.balance_rounded,
+  'Talento humano y SST' => Icons.groups_outlined,
+  'Salud' => Icons.medical_services_outlined,
+  'Educación' => Icons.school_outlined,
+  'Mercadeo, diseño y medios' => Icons.palette_outlined,
+  'Tecnología y datos' => Icons.code_rounded,
+  'Hotelería y cocina' => Icons.restaurant_rounded,
+  'Logística y transporte' => Icons.local_shipping_outlined,
+  'Administración y finanzas' => Icons.calculate_outlined,
+  'Ventas y servicio al cliente' => Icons.storefront_outlined,
+  'Producción y mantenimiento' => Icons.precision_manufacturing_outlined,
+  'Ingeniería y construcción' => Icons.engineering_outlined,
+  'Aseo y seguridad' => Icons.shield_outlined,
+  _ => Icons.work_outline_rounded,
+};
+
 class CompanyMark extends StatelessWidget {
   const CompanyMark(this.job, {super.key});
   final Job job;
@@ -186,11 +207,11 @@ class CompanyMark extends StatelessWidget {
       height: 50,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .10),
+        color: unknown ? mint : color.withValues(alpha: .10),
         borderRadius: const BorderRadius.all(Radius.circular(13)),
       ),
       child: unknown
-          ? Icon(Icons.apartment_rounded, color: color)
+          ? Icon(areaIcon(job.area), color: teal)
           : Text(
               initials.toUpperCase(),
               style: type(initials.length > 2 ? 16 : 19, heavy, color),
@@ -300,7 +321,13 @@ class JobSummary extends StatelessWidget {
               spacing: 9,
               runSpacing: 3,
               children: [
-                Text(job.company, style: type(13.5, medium, muted)),
+                if (job.hasCompany)
+                  Text(job.company, style: type(13.5, bold, ink))
+                else if (expanded)
+                  Text(
+                    'Empresa no informada',
+                    style: type(13.5, medium, muted),
+                  ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -355,44 +382,40 @@ class JobCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final small = MediaQuery.sizeOf(context).width < 600;
+    final expired = job.expired(today);
     return Surface(
-      padding: small ? 15 : 21,
+      padding: small ? 16 : 22,
       onTap: onOpen,
       selected: selected,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              PortalBadge(job.portal),
-              Text(
-                job.expired(today) ? 'Vencida' : job.age(today),
-                style: type(12.5, medium, muted),
-              ),
-              if (job.links.length > 1)
-                Text(
-                  '+${job.links.length - 1} fuentes',
-                  style: type(12, medium, muted),
-                ),
-            ],
-          ),
-          gap,
+          if (job.isPractice || step != null) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (job.isPractice)
+                  Tag(Icons.school_rounded, job.field('practice')),
+                if (step != null)
+                  Fact(Icons.check_circle_outline, step!, highlight: true),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           JobSummary(job, saved: saved, toggle: toggle),
-          space,
+          const SizedBox(height: 14),
+          Text(
+            job.salary,
+            style: job.salaryMin == null
+                ? type(14, medium, muted)
+                : type(18, heavy, teal),
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (step != null)
-                Fact(Icons.check_circle_outline, step!, highlight: true),
-              Fact(
-                Icons.payments_outlined,
-                job.salary,
-                highlight: job.salaryMin != null,
-              ),
               if (job.field('mode').isNotEmpty)
                 Fact(
                   job.field('mode') == 'Remoto'
@@ -400,38 +423,44 @@ class JobCard extends StatelessWidget {
                       : Icons.domain_outlined,
                   job.field('mode'),
                 ),
-              if (job.field('contract').isNotEmpty)
-                Fact(Icons.work_outline_rounded, job.field('contract')),
-              if (job.field('experience').isNotEmpty)
-                Fact(Icons.timeline_rounded, job.field('experience')),
+              // La etiqueta de práctica ya dice el tipo de contrato.
+              if (job.field('contract').isNotEmpty &&
+                  job.field('contract') != job.field('practice'))
+                Fact(Icons.description_outlined, job.field('contract')),
+              if (job.experienceLabel.isNotEmpty)
+                Fact(Icons.timeline_rounded, job.experienceLabel),
+              if (job.field('education').isNotEmpty)
+                Fact(Icons.school_outlined, job.field('education')),
             ],
           ),
-          const SizedBox(height: 13),
+          const SizedBox(height: 16),
+          line,
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
-                child: Text(
-                  job.expires == null
-                      ? ''
-                      : 'Cierre ${dateLabel(job.expires!)}',
-                  style: type(12.5, medium, muted),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      job.links.length > 1
+                          ? '${job.portal} +${job.links.length - 1}'
+                          : job.portal,
+                      style: type(12.5, bold, portalColor(job.portal)),
+                    ),
+                    Text(
+                      expired ? 'Vencida' : job.age(today),
+                      style: type(12.5, medium, muted),
+                    ),
+                    if (job.expires != null && !expired)
+                      Text(
+                        'Cierra ${dateLabel(job.expires!)}',
+                        style: type(12.5, medium, muted),
+                      ),
+                  ],
                 ),
               ),
-              if (!small)
-                TextButton.icon(
-                  onPressed: compare,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: selected ? teal : muted,
-                  ),
-                  icon: Icon(
-                    selected
-                        ? Icons.check_box_rounded
-                        : Icons.compare_arrows_rounded,
-                    size: 18,
-                  ),
-                  label: Text(selected ? 'En comparación' : 'Comparar'),
-                ),
               if (small)
                 IconButton(
                   tooltip: selected ? 'Quitar de la comparación' : 'Comparar',
@@ -443,15 +472,34 @@ class JobCard extends StatelessWidget {
                     size: 20,
                     color: selected ? teal : muted,
                   ),
+                )
+              else
+                TextButton.icon(
+                  onPressed: compare,
+                  style: TextButton.styleFrom(
+                    foregroundColor: selected ? teal : muted,
+                  ),
+                  icon: Icon(
+                    selected
+                        ? Icons.check_box_rounded
+                        : Icons.compare_arrows_rounded,
+                    size: 18,
+                  ),
+                  label: Text(selected ? 'En comparación' : 'Comparar'),
                 ),
-              if (!small) const SizedBox(width: 16),
-              FilledButton.icon(
+              const SizedBox(width: 6),
+              FilledButton(
                 onPressed: onOpen,
                 style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  backgroundColor: mint,
+                  foregroundColor: teal,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
                 ),
-                icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-                label: const Text('Ver oferta'),
+                child: const Text('Ver oferta'),
               ),
             ],
           ),
@@ -459,4 +507,24 @@ class JobCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Etiqueta destacada con los colores de la portada.
+class Tag extends StatelessWidget {
+  const Tag(this.icon, this.label, {super.key});
+  final IconData icon;
+  final String label;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+    decoration: const ShapeDecoration(color: lime, shape: StadiumBorder()),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: night),
+        const SizedBox(width: 6),
+        Flexible(child: Text(label, style: type(12, heavy, night))),
+      ],
+    ),
+  );
 }

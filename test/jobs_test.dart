@@ -317,6 +317,73 @@ void main() {
     });
   });
 
+  group('Prácticas, áreas y experiencia', () {
+    Job job(Json changes) => Job(vacancy('1', changes));
+
+    test('agrupa los niveles de experiencia', () {
+      for (final e in {
+        '0 meses reportados': noExperience,
+        'Practicante': noExperience,
+        '6 meses': 'Hasta 1 año',
+        '1 año': 'Hasta 1 año',
+        'Intermedio': '2 a 3 años',
+        '3 años': '2 a 3 años',
+        '10 años': '4 años o más',
+        '': unspecified,
+      }.entries) {
+        expect(
+          job({'experience': e.key}).filterValue('experience'),
+          e.value,
+          reason: e.key,
+        );
+      }
+    });
+
+    test('deduce el área del cargo antes que del sector', () {
+      for (final e in {
+        'Practicante de Derecho': 'Legal',
+        'Analista de Seguridad y Salud en el Trabajo': 'Talento humano y SST',
+        'Auxiliar de enfermería': 'Salud',
+        'Desarrollador de software': 'Tecnología y datos',
+        'Ingeniero civil residente': 'Ingeniería y construcción',
+        'Auxiliar contable': 'Administración y finanzas',
+        'Vigía': otherArea,
+      }.entries) {
+        expect(
+          job({'title': e.key, 'category': 'RRHH / Personal'}).area,
+          e.value,
+          reason: e.key,
+        );
+      }
+      expect(job({'title': 'Auxiliar', 'category': 'Salud'}).area, 'Salud');
+    });
+
+    test('filtra prácticas y descarta opciones antiguas', () {
+      final filters = Filters({
+        'practice': [practiceFilter],
+        'experience': ['2 años'],
+        'category': ['RRHH / Personal'],
+      });
+      expect(filters.selected.keys, ['practice']);
+      expect(filters.matches(job({}), today), isFalse);
+      expect(
+        filters.matches(job({'practice': 'Contrato de aprendizaje'}), today),
+        isTrue,
+      );
+    });
+
+    test('pasa lo guardado sin perfil a una cuenta nueva', () {
+      final guest = Notebook()
+        ..saveJob(job({}))
+        ..track(job({}), 'Entrevista')
+        ..views.add('1');
+      final own = Notebook('ana')..merge(guest);
+      expect(own.saved.keys, ['1']);
+      expect(own.steps['1'], 'Entrevista');
+      expect(own.views, {'1'});
+    });
+  });
+
   group('Seguimiento local', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 

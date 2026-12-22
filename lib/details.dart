@@ -5,11 +5,16 @@ import 'design.dart';
 import 'jobs.dart';
 import 'portals.dart';
 
-void notice(BuildContext context, String text) {
+void notice(BuildContext context, String text, {SnackBarAction? action}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
-      SnackBar(content: Text(text), duration: const Duration(seconds: 3)),
+      SnackBar(
+        content: Text(text),
+        action: action,
+        persist: false,
+        duration: Duration(seconds: action == null ? 3 : 7),
+      ),
     );
 }
 
@@ -117,7 +122,7 @@ class _DetailsState extends State<Details> {
     final fields = {
       'Modalidad': j.field('mode'),
       'Contrato o jornada': j.field('contract'),
-      'Experiencia': j.field('experience'),
+      'Experiencia': j.experienceLabel,
       'Estudios': j.field('education'),
       'Área': j.field('category'),
       'Publicación': j.published == null ? '' : dateLabel(j.published!),
@@ -153,6 +158,13 @@ class _DetailsState extends State<Details> {
                     ],
                   ),
                   space,
+                  if (j.isPractice) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Tag(Icons.school_rounded, j.field('practice')),
+                    ),
+                    space,
+                  ],
                   JobSummary(
                     j,
                     saved: book.saved.containsKey(j.id),
@@ -365,9 +377,6 @@ class _DetailsState extends State<Details> {
               gap,
               Expanded(
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: portalColor(j.portal),
-                  ),
                   onPressed: expired || links.isEmpty
                       ? null
                       : () => apply(links.first),
@@ -414,7 +423,7 @@ class Coverage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Vacantes recientes y convocatorias activas de Colombia. El catálogo se actualiza cada ${results.refreshSeconds ~/ 60} minutos e incluye páginas oficiales de empresas privadas, además de los portales de empleo.',
+                      'Vacantes de los últimos 7 días, prácticas y contratos de aprendizaje de los últimos 60 y convocatorias activas de Colombia. El catálogo se actualiza cada ${results.refreshSeconds ~/ 60} minutos e incluye páginas oficiales de empresas privadas, además de los portales de empleo.',
                       style: type(14, medium, muted),
                     ),
                     space,

@@ -6,11 +6,6 @@ import 'design.dart';
 import 'details.dart';
 import 'jobs.dart';
 
-const night = Color(0xff071d24),
-    lime = Color(0xffd4fa83),
-    aqua = Color(0xff66ead1);
-const dim = Color(0xffb7cdce);
-
 class Account {
   Account(this.api);
   final JobApi api;
@@ -65,7 +60,12 @@ class Account {
 class Entrance extends StatefulWidget {
   const Entrance({super.key, required this.api, required this.builder});
   final JobApi api;
-  final Widget Function(Account, Future<void> Function()) builder;
+  final Widget Function(
+    Account account,
+    Future<void> Function() logout,
+    void Function(bool create) openProfile,
+  )
+  builder;
   @override
   State<Entrance> createState() => _EntranceState();
 }
@@ -73,7 +73,7 @@ class Entrance extends StatefulWidget {
 class _EntranceState extends State<Entrance> {
   late final account = Account(widget.api);
   late final market = SearchResults(widget.api);
-  bool? register;
+  bool inside = false;
   @override
   void initState() {
     super.initState();
@@ -101,8 +101,7 @@ class _EntranceState extends State<Entrance> {
     try {
       await account.logout();
       if (mounted) {
-        setState(() => register = null);
-        update();
+        setState(() {});
       }
     } catch (_) {
       if (mounted) {
@@ -111,9 +110,38 @@ class _EntranceState extends State<Entrance> {
     }
   }
 
+  /// El perfil es opcional. Lo guardado antes de crearlo pasa a la cuenta.
+  void openProfile(bool create) {
+    var register = create;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => StatefulBuilder(
+          builder: (context, refresh) => Registration(
+            account: account,
+            register: register,
+            switchMode: (mode) => mode == null
+                ? Navigator.pop(context)
+                : refresh(() => register = mode),
+            success: () async {
+              final navigator = Navigator.of(context);
+              final guest = Notebook();
+              final own = Notebook(account.user!['uid'] as String);
+              if (await guest.restore() && await own.restore()) {
+                own.merge(guest);
+                if (await own.store()) await Notebook().store();
+              }
+              if (!mounted) return;
+              navigator.pop();
+              setState(() => inside = true);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final loggedIn = account.user != null;
     return AnimatedSwitcher(
       duration: Duration(
         milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 370,
@@ -129,18 +157,15 @@ class _EntranceState extends State<Entrance> {
           child: child,
         ),
       ),
-      child: loggedIn
-          ? widget.builder(account, logout)
-          : register == null
-          ? Landing(
-              market: market,
-              open: (create) => setState(() => register = create),
+      child: inside || account.user != null
+          ? KeyedSubtree(
+              key: ValueKey(account.user?['uid'] ?? 'sin-perfil'),
+              child: widget.builder(account, logout, openProfile),
             )
-          : Registration(
-              account: account,
-              register: register!,
-              switchMode: (mode) => setState(() => register = mode),
-              success: () => setState(() {}),
+          : Landing(
+              market: market,
+              open: () => setState(() => inside = true),
+              signIn: () => openProfile(false),
             ),
     );
   }
@@ -159,9 +184,14 @@ Widget wordmark() => Row(
 );
 
 class Landing extends StatelessWidget {
-  const Landing({super.key, required this.market, required this.open});
+  const Landing({
+    super.key,
+    required this.market,
+    required this.open,
+    required this.signIn,
+  });
   final SearchResults market;
-  final void Function(bool) open;
+  final VoidCallback open, signIn;
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
@@ -219,7 +249,7 @@ class Landing extends StatelessWidget {
         ),
         const SizedBox(height: 32),
         FilledButton(
-          onPressed: () => open(true),
+          onPressed: open,
           style: FilledButton.styleFrom(
             shape: const StadiumBorder(),
             backgroundColor: lime,
@@ -291,7 +321,7 @@ class Landing extends StatelessWidget {
                         space,
                       ],
                       OutlinedButton(
-                        onPressed: () => open(false),
+                        onPressed: signIn,
                         style: OutlinedButton.styleFrom(
                           shape: const StadiumBorder(),
                           side: const BorderSide(color: Color(0xff496267)),
@@ -785,7 +815,7 @@ class _RegistrationState extends State<Registration> {
                         gap,
                         Text(
                           create
-                              ? 'Recuerda las ofertas que ya abriste y organiza tus próximos pasos.'
+                              ? 'Es opcional. Sirve para separar tus ofertas guardadas y tu historial si varias personas usan este equipo.'
                               : 'Ingresa para continuar tu búsqueda.',
                           style: type(14, medium, muted),
                         ),
@@ -850,7 +880,7 @@ class _RegistrationState extends State<Registration> {
                             busy
                                 ? 'Un momento…'
                                 : create
-                                ? 'Crear perfil y explorar'
+                                ? 'Crear perfil'
                                 : 'Ingresar a Camello',
                           ),
                         ),

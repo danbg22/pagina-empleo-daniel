@@ -27,8 +27,12 @@ class Camello extends StatelessWidget {
     theme: camelloTheme(),
     home: Entrance(
       api: api,
-      builder: (account, logout) =>
-          Home(api: api, account: account, logout: logout),
+      builder: (account, logout, openProfile) => Home(
+        api: api,
+        account: account,
+        logout: logout,
+        openProfile: openProfile,
+      ),
     ),
   );
 }
@@ -39,8 +43,10 @@ class Home extends StatefulWidget {
     required this.api,
     required this.account,
     required this.logout,
+    required this.openProfile,
   });
   final Account account;
+  final void Function(bool create) openProfile;
   final Future<void> Function() logout;
   final JobApi api;
   @override
@@ -67,8 +73,14 @@ const sorts = [
 class _HomeState extends State<Home> {
   final term = TextEditingController(), city = TextEditingController();
   final scroll = ScrollController();
-  late final book = Notebook(widget.account.user!['uid']);
-  late final name = widget.account.user!['name'].toString().split(' ').first;
+  late final bool guest = widget.account.user == null;
+  late final book = Notebook(guest ? '' : widget.account.user!['uid']);
+  late final name = guest
+      ? ''
+      : widget.account.user!['name'].toString().split(' ').first;
+  Set<String> get seen => guest ? book.views : widget.account.views;
+  int savedCount = 0;
+  bool invited = false;
   bool stack = false;
   String viewed = 'Todas';
   late final results = SearchResults(widget.api);
@@ -85,7 +97,7 @@ class _HomeState extends State<Home> {
     results.search('', '');
     book.restore().then((ok) {
       if (!mounted) return;
-      setState(() {});
+      setState(() => savedCount = book.saved.length);
       if (!ok) {
         notice(
           context,
@@ -127,7 +139,7 @@ class _HomeState extends State<Home> {
   void submit() {
     FocusScope.of(context).unfocus();
     go(0);
-    results.search(term.text, city.text);
+    results.search(term.text, city.text, practices: filters.practices);
   }
 
   void reset() {
@@ -139,10 +151,37 @@ class _HomeState extends State<Home> {
     submit();
   }
 
+  /// Las prácticas se consultan aparte para traer más de las ya cargadas.
+  void refine() {
+    setState(() => limit = 12);
+    if (filters.practices != results.practices) {
+      results.search(
+        results.query,
+        results.city,
+        practices: filters.practices,
+      );
+    }
+  }
+
   Future<void> persist() async {
+    final added = book.saved.length > savedCount;
+    savedCount = book.saved.length;
     setState(() {});
-    if (!await book.store() && mounted) {
+    final stored = await book.store();
+    if (!mounted) return;
+    if (!stored) {
       notice(context, 'No se pudo guardar en este navegador.');
+    } else if (guest && added && !invited) {
+      invited = true;
+      notice(
+        context,
+        'Oferta guardada en este navegador. El perfil es opcional.',
+        action: SnackBarAction(
+          label: 'Crear perfil',
+          textColor: lime,
+          onPressed: () => widget.openProfile(true),
+        ),
+      );
     }
   }
 
@@ -163,6 +202,13 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> mark(Job job) async {
+    if (guest) {
+      if (book.views.add(job.id)) {
+        setState(() {});
+        await book.store();
+      }
+      return;
+    }
     final fresh = widget.account.views.add(job.id);
     setState(() {});
     try {
@@ -231,7 +277,7 @@ class _HomeState extends State<Home> {
               filters.matches(job, results.today) &&
               (viewed == 'Todas' ||
                   (viewed == 'Vistas') ==
-                      widget.account.views.contains(job.id)),
+                      seen.contains(job.id)),
         )
         .toList();
     switch (sort) {
@@ -346,31 +392,19 @@ class _HomeState extends State<Home> {
               children: [
                 if (tab == 0) ...[
                   Criteria(
-                    name: name,
                     term: term,
                     city: city,
                     results: results,
                     onSearch: submit,
                   ),
                   const SizedBox(height: 18),
-                  if (width < 720)
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      shape: const Border(),
-                      collapsedShape: const Border(),
-                      leading: const Icon(Icons.tune_rounded, color: teal),
-                      title: Text(
-                        filters.count == 0
-                            ? 'Ajustar condiciones'
-                            : 'Condiciones (${filters.count})',
-                        style: type(15, bold),
-                      ),
-                      children: [conditions(), space],
-                    )
-                  else
-                    conditions(),
-                  if (results.jobs.isNotEmpty) ...[gap, portalFilters()],
-                  const SizedBox(height: 18),
+                  DiscoveryFilters(
+                    filters: filters,
+                    jobs: results.jobs,
+                    onChanged: refine,
+                    count: () => filtered.length,
+                  ),
+                  const SizedBox(height: 22),
                   toolbar(listings.length, width < 750),
                   if (results.error != null) alert(results.error!, retry: true),
                   if (results.warning != null)
@@ -425,13 +459,10 @@ class _HomeState extends State<Home> {
   }
 
   Widget header(bool mobile, double pad) => Material(
-    color: white,
+    color: night,
     child: SafeArea(
       bottom: false,
-      child: Container(
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: border)),
-        ),
+      child: SizedBox(
         child: Center(
           child: Container(
             constraints: BoxConstraints(maxWidth: 1220 + 2 * pad),
@@ -441,7 +472,7 @@ class _HomeState extends State<Home> {
                 InkWell(
                   onTap: reset,
                   borderRadius: smallCorners,
-                  child: const Brand(),
+                  child: wordmark(),
                 ),
                 if (!mobile) ...[
                   const Spacer(),
@@ -459,7 +490,7 @@ class _HomeState extends State<Home> {
                           border: Border(
                             bottom: BorderSide(
                               width: 3,
-                              color: tab == i ? teal : Colors.transparent,
+                              color: tab == i ? lime : Colors.transparent,
                             ),
                           ),
                         ),
@@ -468,7 +499,7 @@ class _HomeState extends State<Home> {
                             Icon(
                               icons[i],
                               size: 20,
-                              color: tab == i ? teal : muted,
+                              color: tab == i ? lime : dim,
                             ),
                             gap,
                             Text(
@@ -476,7 +507,7 @@ class _HomeState extends State<Home> {
                               style: type(
                                 13.5,
                                 tab == i ? bold : medium,
-                                tab == i ? teal : muted,
+                                tab == i ? lime : dim,
                               ),
                             ),
                           ],
@@ -490,30 +521,49 @@ class _HomeState extends State<Home> {
                   icon: Icon(
                     Icons.layers_outlined,
                     size: 20,
-                    color: results.incomplete ? Colors.orange.shade800 : muted,
+                    color: results.incomplete ? Colors.orange.shade300 : dim,
                   ),
-                  label: Text('Fuentes', style: type(13, medium, muted)),
+                  label: Text('Fuentes', style: type(13, medium, dim)),
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'Mi perfil',
-                  onSelected: (_) => widget.logout(),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      enabled: false,
-                      child: Text(name, style: type(14, bold)),
-                    ),
-                    const PopupMenuItem(
-                      value: 'logout',
-                      child: Text('Cerrar sesión'),
-                    ),
-                  ],
+                  onSelected: (choice) => choice == 'logout'
+                      ? widget.logout()
+                      : widget.openProfile(choice == 'create'),
+                  itemBuilder: (_) => guest
+                      ? const [
+                          PopupMenuItem(
+                            value: 'create',
+                            child: Text('Crear perfil (opcional)'),
+                          ),
+                          PopupMenuItem(
+                            value: 'login',
+                            child: Text('Ya tengo perfil'),
+                          ),
+                        ]
+                      : [
+                          PopupMenuItem(
+                            enabled: false,
+                            child: Text(name, style: type(14, bold)),
+                          ),
+                          const PopupMenuItem(
+                            value: 'logout',
+                            child: Text('Cerrar sesión'),
+                          ),
+                        ],
                   child: CircleAvatar(
-                    backgroundColor: mint,
+                    backgroundColor: const Color(0xff1a4246),
                     radius: 18,
-                    child: Text(
-                      name[0].toUpperCase(),
-                      style: type(15, heavy, teal),
-                    ),
+                    child: name.isEmpty
+                        ? const Icon(
+                            Icons.person_outline_rounded,
+                            size: 20,
+                            color: lime,
+                          )
+                        : Text(
+                            name[0].toUpperCase(),
+                            style: type(15, heavy, lime),
+                          ),
                   ),
                 ),
               ],
@@ -569,109 +619,67 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Widget conditions() => DiscoveryFilters(
-    filters: filters,
-    jobs: results.jobs,
-    onChanged: () => setState(() => limit = 12),
-  );
-
-  Widget portalFilters() {
-    final counts = <String, int>{
-      for (final portal in filters.selected['publisher'] ?? <String>{})
-        portal: 0,
-    };
-    for (final job in results.jobs) {
-      for (final portal
-          in job.links
-              .map((link) => link['publisher'])
-              .whereType<String>()
-              .toSet()) {
-        counts[portal] = (counts[portal] ?? 0) + 1;
-      }
-    }
-    final entries = counts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final entry in entries)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                label: Text('${entry.key}  ${entry.value}'),
-                selected:
-                    filters.selected['publisher']?.contains(entry.key) ?? false,
-                selectedColor: portalColor(entry.key).withValues(alpha: .15),
-                labelStyle: type(12, bold, portalColor(entry.key)),
-                side: BorderSide(
-                  color: portalColor(entry.key).withValues(alpha: .28),
-                ),
-                backgroundColor: white,
-                onSelected: (_) => setState(() {
-                  filters.toggle('publisher', entry.key);
-                  limit = 12;
-                }),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   Widget toolbar(int count, bool narrow) {
-    final title = Text(countLabel(count), style: type(narrow ? 21 : 24, heavy));
     final ordering = PopupMenuButton<String>(
       tooltip: 'Ordenar ofertas',
       initialValue: sort,
+      color: white,
+      position: PopupMenuPosition.under,
       onSelected: (s) => setState(() => sort = s),
       itemBuilder: (context) => [
         for (final s in sorts) PopupMenuItem(value: s, child: Text(s)),
       ],
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!narrow && MediaQuery.sizeOf(context).width > 1080)
-              Text('Ordenar por  ', style: type(13, medium, muted)),
-            Text(sort, style: type(13, bold)),
+            const Icon(Icons.swap_vert_rounded, size: 19, color: teal),
             const SizedBox(width: 5),
-            const Icon(Icons.expand_more_rounded, size: 18),
+            Text(sort, style: type(13, bold)),
           ],
         ),
       ),
     );
-    final save = TextButton.icon(
-      onPressed: saveSearch,
-      icon: const Icon(Icons.bookmark_add_outlined, size: 20),
-      label: const Text('Guardar búsqueda'),
-    );
-    final history = PopupMenuButton<String>(
-      tooltip: 'Historial de vistas',
-      initialValue: viewed,
-      onSelected: (v) => setState(() => viewed = v),
+    final save = narrow
+        ? IconButton(
+            tooltip: 'Guardar búsqueda',
+            onPressed: saveSearch,
+            icon: const Icon(Icons.bookmark_add_outlined, color: teal),
+          )
+        : TextButton.icon(
+            onPressed: saveSearch,
+            icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+            label: const Text('Guardar búsqueda'),
+          );
+    final options = PopupMenuButton<String>(
+      tooltip: 'Más opciones',
+      color: white,
+      position: PopupMenuPosition.under,
+      icon: const Icon(Icons.more_horiz_rounded, color: teal),
+      onSelected: (choice) {
+        switch (choice) {
+          case 'refresh':
+            results.search(results.query, results.city);
+          case 'view':
+            setState(() => stack = !stack);
+          case 'reset':
+            reset();
+          default:
+            setState(() => viewed = choice);
+        }
+      },
       itemBuilder: (_) => [
+        const PopupMenuItem(value: 'refresh', child: Text('Actualizar')),
+        PopupMenuItem(
+          value: 'view',
+          child: Text(stack ? 'Ver como lista' : 'Ver una a una'),
+        ),
+        const PopupMenuItem(value: 'reset', child: Text('Limpiar todo')),
+        const PopupMenuDivider(),
         for (final v in ['Todas', 'Sin abrir', 'Vistas'])
-          PopupMenuItem(value: v, child: Text(v)),
+          CheckedPopupMenuItem(value: v, checked: viewed == v, child: Text(v)),
       ],
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.visibility_outlined, size: 17, color: teal),
-          gap,
-          Text(viewed, style: type(13, bold, teal)),
-          const Icon(Icons.expand_more_rounded, size: 18, color: teal),
-        ],
-      ),
-    );
-    final view = IconButton(
-      tooltip: stack ? 'Ver lista' : 'Ver una a una',
-      onPressed: () => setState(() => stack = !stack),
-      icon: Icon(
-        stack ? Icons.view_list_outlined : Icons.view_carousel_outlined,
-        color: teal,
-      ),
     );
     return Padding(
       padding: const EdgeInsets.only(bottom: 13),
@@ -679,36 +687,17 @@ class _HomeState extends State<Home> {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12,
-        runSpacing: 6,
         children: [
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            children: [
-              title,
-              if (!results.busy &&
-                  !results.loading &&
-                  results.sources.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => results.search(results.query, results.city),
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
-                  label: const Text('Actualizar'),
-                ),
-              save,
-            ],
+          Text(
+            countLabel(count),
+            style: type(narrow ? 21 : 24, heavy),
           ),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: narrow ? 8 : 17,
+          Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              history,
-              ordering,
-              view,
-              if (results.query.isNotEmpty ||
-                  results.city.isNotEmpty ||
-                  filters.count > 0 ||
-                  viewed != 'Todas')
-                TextButton(onPressed: reset, child: const Text('Limpiar todo')),
+              Flexible(child: ordering),
+              save,
+              options,
             ],
           ),
         ],
@@ -759,7 +748,7 @@ class _HomeState extends State<Home> {
           },
           compare: compare,
           selected: comparison.keys.toSet(),
-          seen: widget.account.views,
+          seen: seen,
           book: book,
           today: results.today,
         )
@@ -772,7 +761,7 @@ class _HomeState extends State<Home> {
               saved: book.saved.containsKey(job.id),
               step:
                   book.steps[job.id] ??
-                  (widget.account.views.contains(job.id) ? 'Vista' : null),
+                  (seen.contains(job.id) ? 'Vista' : null),
               today: results.today,
               toggle: () {
                 book.saveJob(job);
@@ -802,7 +791,7 @@ class _HomeState extends State<Home> {
                   },
             icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
             label: const Text(
-              'Consultar más en el servicio público',
+              'Buscar más ofertas',
               textAlign: TextAlign.center,
             ),
           ),

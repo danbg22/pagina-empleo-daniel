@@ -1,345 +1,383 @@
 import 'package:flutter/material.dart';
 
 import 'design.dart';
+import 'details.dart';
 import 'jobs.dart';
 
-const _icons = {
-  'mode': Icons.home_work_outlined,
-  'salary': Icons.payments_outlined,
-  'published': Icons.calendar_today_outlined,
-  'contract': Icons.assignment_outlined,
-  'publisher': Icons.language_rounded,
-  'experience': Icons.work_outline_rounded,
-  'education': Icons.school_outlined,
-  'category': Icons.grid_view_rounded,
+String _shortName(String key, String value) => switch (key) {
+  'salary' when (salaryOptions[value] ?? 0) > 0 =>
+    'Desde \$${salaryOptions[value]} M',
+  _ => value,
 };
 
-String _shortName(String key) => switch (key) {
-  'salary' => 'Salario',
-  'published' => 'Publicación',
-  'contract' => 'Contrato',
-  'education' => 'Estudios',
-  'category' => 'Área',
-  _ => filterNames[key]!,
-};
+/// Botón redondeado de los filtros rápidos.
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.icon,
+    required this.label,
+    required this.active,
+    this.menu = false,
+  });
+  final IconData icon;
+  final String label;
+  final bool active, menu;
 
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? lime : ink;
+    return AnimatedContainer(
+      duration: Duration(
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+      decoration: ShapeDecoration(
+        color: active ? night : white,
+        shape: StadiumBorder(side: BorderSide(color: active ? night : border)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: active ? lime : teal),
+          gap,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: type(13.5, bold, color),
+            ),
+          ),
+          if (menu) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.expand_more_rounded, size: 18, color: color),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Cinco filtros a la vista. Los demás se abren en un solo panel.
 class DiscoveryFilters extends StatelessWidget {
   const DiscoveryFilters({
     super.key,
     required this.filters,
     required this.jobs,
     required this.onChanged,
+    required this.count,
   });
 
   final Filters filters;
   final List<Job> jobs;
   final VoidCallback onChanged;
 
+  /// Ofertas que cumplen la selección actual.
+  final int Function() count;
+
+  static const _quick = {'practice', 'salary', 'published'};
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      final cell = width >= 560
-          ? null
-          : width < 280 || MediaQuery.textScalerOf(context).scale(13) > 17
-          ? width
-          : (width - 8) / 2;
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final field in filterNames.keys)
-            SizedBox(
-              width: cell,
-              child: _chip(context, field, stretch: cell != null),
+  Widget build(BuildContext context) {
+    final others = [
+      for (final e in filters.selected.entries)
+        if (!_quick.contains(e.key))
+          for (final value in e.value)
+            if (value != noExperience && value != 'Remoto') (e.key, value),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _toggle('practice', practiceFilter, Icons.school_outlined),
+            _toggle('experience', noExperience, Icons.emoji_people_rounded),
+            _toggle('mode', 'Remoto', Icons.home_work_outlined),
+            _menu(
+              'salary',
+              'Salario',
+              Icons.payments_outlined,
+              salaryOptions.keys,
             ),
-          if (filters.count > 1)
-            TextButton.icon(
-              onPressed: () {
-                filters.selected.clear();
-                onChanged();
-              },
-              icon: const Icon(Icons.restart_alt_rounded, size: 18),
-              label: const Text('Limpiar filtros'),
+            _menu(
+              'published',
+              'Fecha',
+              Icons.calendar_today_outlined,
+              recency.keys,
             ),
-        ],
-      );
-    },
-  );
-
-  Widget _chip(BuildContext context, String field, {required bool stretch}) {
-    final values = filters.selected[field] ?? const <String>{};
-    final selected = values.isNotEmpty;
-    final title = _shortName(field);
-    final label = switch (values.length) {
-      0 => title,
-      1
-          when stretch &&
-              field == 'salary' &&
-              (salaryOptions[values.single] ?? 0) > 0 =>
-        'Desde \$${salaryOptions[values.single]} M',
-      1
-          when stretch &&
-              field == 'published' &&
-              (recency[values.single] ?? 0) > 1 =>
-        '${recency[values.single]} días',
-      1 => values.single,
-      _ => '$title · ${values.length}',
-    };
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final duration = reduced
-        ? Duration.zero
-        : const Duration(milliseconds: 220);
-
-    return MenuAnchor(
-      animated: !reduced,
-      alignmentOffset: const Offset(0, 6),
-      crossAxisUnconstrained: false,
-      style: const MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(white),
-        shadowColor: WidgetStatePropertyAll(Color(0x44132A44)),
-        surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
-        elevation: WidgetStatePropertyAll(12),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: corners),
-        ),
-        side: WidgetStatePropertyAll(BorderSide(color: border)),
-        maximumSize: WidgetStatePropertyAll(Size(320, 390)),
-        minimumSize: WidgetStatePropertyAll(Size(278, 0)),
-        padding: WidgetStatePropertyAll(EdgeInsets.all(6)),
-      ),
-      // Calcular los valores de esta categoría solo al desplegarla.
-      menuChildren: [
-        Builder(builder: (context) => _choices(context, field, values)),
-      ],
-      builder: (context, controller, _) {
-        final active = selected || controller.isOpen;
-        return AnimatedSize(
-          duration: duration,
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.centerLeft,
-          child: AnimatedContainer(
-            duration: duration,
-            constraints: const BoxConstraints(maxWidth: 246),
-            decoration: ShapeDecoration(
-              color: active ? mint : white,
-              shape: StadiumBorder(
-                side: BorderSide(color: active ? teal : border),
+            InkWell(
+              key: const ValueKey('filter-more'),
+              customBorder: const StadiumBorder(),
+              onTap: () => panel(
+                context,
+                MoreFilters(
+                  filters: filters,
+                  jobs: jobs,
+                  onChanged: onChanged,
+                  count: count,
+                ),
+                width: 680,
+              ),
+              child: _Pill(
+                icon: Icons.tune_rounded,
+                label: others.isEmpty
+                    ? 'Más filtros'
+                    : 'Más filtros · ${others.length}',
+                active: others.isNotEmpty,
               ),
             ),
-            child: Material(
-              color: Colors.transparent,
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    fit: stretch ? FlexFit.tight : FlexFit.loose,
-                    child: Semantics(
-                      label: selected
-                          ? '${filterNames[field]}, ${values.join(', ')}'
-                          : null,
-                      selected: selected,
-                      expanded: controller.isOpen,
-                      child: TextButton(
-                        key: ValueKey('filter-$field'),
-                        onPressed: () => controller.isOpen
-                            ? controller.close()
-                            : controller.open(),
-                        style: TextButton.styleFrom(
-                          alignment: Alignment.centerLeft,
-                          minimumSize: const Size(0, 42),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity.standard,
-                          padding: EdgeInsets.fromLTRB(
-                            stretch ? 10 : 12,
-                            8,
-                            selected
-                                ? 0
-                                : stretch
-                                ? 6
-                                : 9,
-                            8,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              _icons[field],
-                              size: 17,
-                              color: active ? teal : muted,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              fit: stretch ? FlexFit.tight : FlexFit.loose,
-                              child: Text(
-                                label,
-                                overflow: TextOverflow.ellipsis,
-                                style: type(13, bold, active ? teal : ink),
-                              ),
-                            ),
-                            if (!selected) ...[
-                              const SizedBox(width: 4),
-                              AnimatedRotation(
-                                duration: duration,
-                                turns: controller.isOpen ? .5 : 0,
-                                child: const Icon(
-                                  Icons.expand_more_rounded,
-                                  size: 17,
-                                  color: muted,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
+            if (filters.count > 0)
+              TextButton(
+                onPressed: () {
+                  filters.selected.clear();
+                  onChanged();
+                },
+                child: const Text('Limpiar filtros'),
+              ),
+          ],
+        ),
+        if (others.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (key, value) in others)
+                InputChip(
+                  label: Text(
+                    value == unspecified
+                        ? '${filterNames[key]} sin especificar'
+                        : value,
                   ),
-                  if (selected)
-                    IconButton(
-                      tooltip: 'Quitar ${filterNames[field]}',
-                      onPressed: () {
-                        controller.close();
-                        filters.selected.remove(field);
-                        onChanged();
-                      },
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 17,
-                        color: teal,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
+                  labelStyle: type(12.5, bold, teal),
+                  backgroundColor: mint,
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                  deleteIconColor: teal,
+                  deleteButtonTooltipMessage: 'Quitar $value',
+                  onDeleted: () {
+                    filters.toggle(key, value);
+                    onChanged();
+                  },
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _toggle(String key, String value, IconData icon) {
+    final active = filters.selected[key]?.contains(value) ?? false;
+    return Semantics(
+      button: true,
+      selected: active,
+      child: InkWell(
+        key: ValueKey('filter-$key'),
+        customBorder: const StadiumBorder(),
+        onTap: () {
+          filters.toggle(key, value);
+          onChanged();
+        },
+        child: _Pill(icon: icon, label: value, active: active),
+      ),
+    );
+  }
+
+  Widget _menu(
+    String key,
+    String title,
+    IconData icon,
+    Iterable<String> options,
+  ) {
+    final value = filters.selected[key]?.first;
+    return PopupMenuButton<String>(
+      key: ValueKey('filter-$key'),
+      tooltip: filterNames[key],
+      initialValue: value,
+      color: white,
+      position: PopupMenuPosition.under,
+      shape: const RoundedRectangleBorder(borderRadius: corners),
+      onSelected: (choice) {
+        if (choice.isEmpty) {
+          filters.selected.remove(key);
+        } else if (choice != value) {
+          filters.toggle(key, choice);
+        }
+        onChanged();
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(value: '', child: Text('Cualquiera', style: type(14))),
+        for (final option in options)
+          PopupMenuItem(
+            key: ValueKey('option-$key-$option'),
+            value: option,
+            child: Text(
+              option,
+              style: type(
+                14,
+                option == value ? bold : FontWeight.w500,
+                option == value ? teal : ink,
+              ),
+            ),
+          ),
+      ],
+      child: _Pill(
+        icon: icon,
+        label: value == null ? title : _shortName(key, value),
+        active: value != null,
+        menu: true,
+      ),
+    );
+  }
+}
+
+class MoreFilters extends StatefulWidget {
+  const MoreFilters({
+    super.key,
+    required this.filters,
+    required this.jobs,
+    required this.onChanged,
+    required this.count,
+  });
+  final Filters filters;
+  final List<Job> jobs;
+  final VoidCallback onChanged;
+  final int Function() count;
+
+  @override
+  State<MoreFilters> createState() => _MoreFiltersState();
+}
+
+class _MoreFiltersState extends State<MoreFilters> {
+  static const _sections = [
+    'category',
+    'experience',
+    'contract',
+    'mode',
+    'education',
+    'publisher',
+  ];
+
+  void change(VoidCallback update) {
+    setState(update);
+    widget.onChanged();
+  }
+
+  Map<String, int> options(String key) {
+    final counts = <String, int>{
+      for (final value in widget.filters.selected[key] ?? const <String>{})
+        value: 0,
+    };
+    for (final job in widget.jobs) {
+      final values = key == 'publisher'
+          ? job.links.map((l) => l['publisher']).whereType<String>().toSet()
+          : {job.filterValue(key)};
+      for (final value in values) {
+        counts[value] = (counts[value] ?? 0) + 1;
+      }
+    }
+    // De más a menos ofertas. Lo que no está informado va al final.
+    int last(String value) => value == unspecified || value == otherArea ? 1 : 0;
+    final labels = counts.keys.toList()
+      ..sort((a, b) {
+        if (last(a) != last(b)) return last(a) - last(b);
+        if (key == 'experience') {
+          return experienceGroups.indexOf(a) - experienceGroups.indexOf(b);
+        }
+        final byCount = counts[b]!.compareTo(counts[a]!);
+        return byCount != 0 ? byCount : a.compareTo(b);
+      });
+    return {for (final label in labels) label: counts[label]!};
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final found = widget.count();
+    return Padding(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          dialogTitle(context, 'Más filtros'),
+          gap,
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final key in _sections) _section(key),
                 ],
               ),
             ),
           ),
-        );
-      },
-    );
-  }
-
-  Map<String, int> _options(String field) {
-    if (field == 'salary') return salaryOptions;
-    if (field == 'published') {
-      return Map.fromEntries(recency.entries.where((e) => e.value <= 7));
-    }
-    final counts = <String, int>{
-      for (final value in filters.selected[field] ?? const <String>{}) value: 0,
-    };
-    for (final job in jobs) {
-      final values = field == 'publisher' && job.data['links'] is List
-          ? job.links
-                .map((link) => link['publisher'])
-                .whereType<String>()
-                .toSet()
-          : [job.field(field)];
-      for (final value in values) {
-        if (value.isNotEmpty) counts[value] = (counts[value] ?? 0) + 1;
-      }
-    }
-    final labels = counts.keys.toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return {for (final label in labels) label: counts[label]!};
-  }
-
-  Widget _choices(BuildContext context, String field, Set<String> selected) {
-    final single = field == 'salary' || field == 'published';
-    final options = _options(field);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text(filterNames[field]!, style: type(14, heavy)),
-        ),
-        if (options.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              'Sin datos en estas ofertas',
-              style: type(13, medium, muted),
-            ),
-          ),
-        for (final entry in options.entries)
-          _option(
-            context,
-            field,
-            entry.key,
-            single ? null : entry.value,
-            selected.contains(entry.key),
-            autofocus: entry.key == options.keys.first,
-          ),
-        if (!single) ...[
-          line,
-          MenuItemButton(
-            autofocus: options.isEmpty,
-            // MenuItemButton cierra el menú al activarse.
-            onPressed: () {},
-            trailingIcon: const Icon(Icons.done_rounded, color: teal, size: 18),
-            child: Text('Listo', style: type(13, bold, teal)),
+          space,
+          Row(
+            children: [
+              TextButton(
+                onPressed: widget.filters.count == 0
+                    ? null
+                    : () => change(widget.filters.selected.clear),
+                child: const Text('Limpiar'),
+              ),
+              space,
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(
+                    found == 0
+                        ? 'Sin coincidencias'
+                        : 'Ver $found ${found == 1 ? 'oferta' : 'ofertas'}',
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
-      ],
+      ),
     );
   }
 
-  Widget _option(
-    BuildContext context,
-    String field,
-    String value,
-    int? count,
-    bool checked, {
-    required bool autofocus,
-  }) {
-    final single = count == null;
-    return MenuItemButton(
-      key: ValueKey('option-$field-$value'),
-      autofocus: autofocus,
-      closeOnActivate: single,
-      overflowAxis: Axis.vertical,
-      onPressed: () {
-        filters.toggle(field, value);
-        onChanged();
-      },
-      style: MenuItemButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        shape: const RoundedRectangleBorder(borderRadius: smallCorners),
-        backgroundColor: checked ? mint : white,
-      ),
-      leadingIcon: AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 160),
-        switchInCurve: Curves.easeOutBack,
-        transitionBuilder: (child, animation) =>
-            ScaleTransition(scale: animation, child: child),
-        child: Icon(
-          switch ((single, checked)) {
-            (true, true) => Icons.radio_button_checked,
-            (true, false) => Icons.radio_button_off,
-            (false, true) => Icons.check_box_rounded,
-            (false, false) => Icons.check_box_outline_blank_rounded,
-          },
-          key: ValueKey(checked),
-          color: checked ? teal : muted,
-          size: 19,
-        ),
-      ),
-      trailingIcon: single
-          ? null
-          : Text('$count', style: type(12.5, medium, muted)),
-      child: Semantics(
-        checked: checked,
-        inMutuallyExclusiveGroup: single,
-        child: Text(
-          value,
-          style: type(13.5, checked ? bold : medium, checked ? teal : ink),
-        ),
+  Widget _section(String key) {
+    final values = options(key);
+    final selected = widget.filters.selected[key] ?? const <String>{};
+    if (values.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(filterNames[key]!, style: type(14.5, heavy)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final e in values.entries)
+                FilterChip(
+                  key: ValueKey('option-$key-${e.key}'),
+                  label: Text('${e.key}  ${e.value}'),
+                  selected: selected.contains(e.key),
+                  showCheckmark: false,
+                  shape: const StadiumBorder(),
+                  backgroundColor: white,
+                  selectedColor: night,
+                  labelStyle: type(
+                    13,
+                    bold,
+                    selected.contains(e.key) ? lime : ink,
+                  ),
+                  side: BorderSide(
+                    color: selected.contains(e.key) ? night : border,
+                  ),
+                  onSelected: (_) =>
+                      change(() => widget.filters.toggle(key, e.key)),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

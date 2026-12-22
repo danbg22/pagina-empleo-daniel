@@ -1,172 +1,136 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'design.dart';
-import 'details.dart';
-import 'entry.dart';
 import 'jobs.dart';
 
-/// Edita una frase de búsqueda sin perder la vista del catálogo.
+const _cities = [
+  'Bogotá',
+  'Medellín',
+  'Cali',
+  'Barranquilla',
+  'Cartagena',
+  'Bucaramanga',
+  'Pereira',
+  'Santa Marta',
+  'Valledupar',
+  'Cúcuta',
+  'Ibagué',
+  'Villavicencio',
+];
+const _ideas = [
+  'Auxiliar contable',
+  'Ventas',
+  'Logística',
+  'Enfermería',
+  'Desarrollador',
+  'Ingeniero',
+  'Diseño',
+];
+
+/// Cargo y ciudad en una sola barra.
 class Criteria extends StatelessWidget {
   const Criteria({
     super.key,
-    required this.name,
     required this.term,
     required this.city,
     required this.results,
     required this.onSearch,
   });
-  final String name;
   final TextEditingController term, city;
   final SearchResults results;
   final VoidCallback onSearch;
-  Future<void> edit(BuildContext context, bool place) async {
-    final control = place ? city : term;
-    final options = <String>{
-      if (place) ...[
-        'Bogotá',
-        'Medellín',
-        'Cali',
-        'Barranquilla',
-        'Cartagena',
-        'Bucaramanga',
-        'Pereira',
-      ],
-      if (!place) ...[
-        'Abogado',
-        'Enfermería',
-        'Desarrollador',
-        'Ingeniero civil',
-        'Auxiliar contable',
-        'Ventas',
-        'Logística',
-        'Docente',
-        'Diseño',
-      ],
-    };
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) {
-        var draft = control.text;
-        void done() => Navigator.pop(context, draft.trim());
-        return Dialog(
-          insetPadding: const EdgeInsets.all(16),
-          backgroundColor: white,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  dialogTitle(
-                    context,
-                    place ? '¿En qué ciudad?' : '¿Qué te gustaría hacer?',
-                  ),
-                  space,
-                  TextFormField(
-                    autofocus: true,
-                    initialValue: control.text,
-                    onChanged: (v) => draft = v,
-                    maxLength: place ? 60 : 90,
-                    textInputAction: TextInputAction.search,
-                    onFieldSubmitted: (_) => done(),
-                    decoration: InputDecoration(
-                      border: const OutlineInputBorder(
-                        borderRadius: smallCorners,
-                      ),
-                      counterText: '',
-                      labelText: place
-                          ? 'Ciudad o municipio'
-                          : 'Profesión, cargo o empresa',
-                      prefixIcon: Icon(
-                        place
-                            ? Icons.place_outlined
-                            : Icons.work_outline_rounded,
-                      ),
-                    ),
-                  ),
-                  space,
-                  Text('Accesos rápidos', style: type(13, bold, muted)),
-                  gap,
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final v in options)
-                        ActionChip(
-                          label: Text(v),
-                          side: BorderSide.none,
-                          backgroundColor: mint,
-                          labelStyle: type(13, bold, teal),
-                          onPressed: () => Navigator.pop(context, v),
-                        ),
-                    ],
-                  ),
-                  space,
-                  FilledButton(
-                    onPressed: done,
-                    child: const Text('Explorar ofertas'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, ''),
-                    child: Text(
-                      place ? 'Toda Colombia' : 'Cualquier profesión',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-    if (result != null && context.mounted) {
-      control.text = result;
-      onSearch();
-    }
+
+  void pick(TextEditingController control, String value) {
+    control.text = value;
+    onSearch();
   }
+
+  Widget field({
+    required String id,
+    required TextEditingController control,
+    required IconData icon,
+    required String hint,
+    required int limit,
+    Widget? suffix,
+  }) => TextField(
+    key: ValueKey(id),
+    controller: control,
+    maxLength: limit,
+    textInputAction: TextInputAction.search,
+    onSubmitted: (_) => onSearch(),
+    style: type(15, medium),
+    decoration: InputDecoration(
+      counterText: '',
+      border: InputBorder.none,
+      hintText: hint,
+      hintStyle: type(15, FontWeight.w500, muted),
+      prefixIcon: Icon(icon, color: teal),
+      suffixIcon: suffix,
+      contentPadding: const EdgeInsets.symmetric(vertical: 17),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, b) {
       final small = b.maxWidth < 670;
-      final size = small ? 21.0 : 31.0;
-      Widget choice(bool place, String label) => TextButton(
-        key: ValueKey(place ? 'city' : 'career'),
-        onPressed: () => edit(context, place),
-        style: TextButton.styleFrom(
-          backgroundColor: const Color(0xff1a4246),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xff36645e)),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: type(size, bold, lime),
-              ),
-            ),
-            gap,
-            Icon(Icons.keyboard_arrow_down_rounded, size: size, color: lime),
+      final career = field(
+        id: 'career',
+        control: term,
+        icon: Icons.search_rounded,
+        hint: 'Cargo, profesión o palabra',
+        limit: 90,
+      );
+      final place = field(
+        id: 'city',
+        control: city,
+        icon: Icons.location_on_outlined,
+        hint: 'Toda Colombia',
+        limit: 60,
+        suffix: PopupMenuButton<String>(
+          tooltip: 'Elegir ciudad',
+          color: white,
+          icon: const Icon(Icons.expand_more_rounded, color: muted),
+          onSelected: (value) => pick(city, value),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: '', child: Text('Toda Colombia')),
+            for (final c in _cities) PopupMenuItem(value: c, child: Text(c)),
           ],
         ),
       );
-      final counts = List.generate(
-        7,
-        (index) => results.jobs
-            .where(
-              (j) =>
-                  j.published != null &&
-                  results.today.difference(j.published!).inDays == 6 - index,
-            )
-            .length,
+      final search = FilledButton(
+        onPressed: onSearch,
+        style: FilledButton.styleFrom(
+          backgroundColor: lime,
+          foregroundColor: night,
+          textStyle: type(15, heavy),
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 19),
+        ),
+        child: const Text('Buscar'),
+      );
+      final bar = Material(
+        color: white,
+        borderRadius: const BorderRadius.all(Radius.circular(18)),
+        child: Padding(
+          padding: const EdgeInsets.all(7),
+          child: small
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [career, line, place, gap, search],
+                )
+              : Row(
+                  children: [
+                    Expanded(flex: 6, child: career),
+                    const SizedBox(
+                      height: 32,
+                      child: VerticalDivider(width: 12, color: border),
+                    ),
+                    Expanded(flex: 4, child: place),
+                    gap,
+                    search,
+                  ],
+                ),
+        ),
       );
       return Container(
         padding: EdgeInsets.all(small ? 18 : 30),
@@ -175,103 +139,111 @@ class Criteria extends StatelessWidget {
           gradient: const LinearGradient(colors: [night, Color(0xff0d373d)]),
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Hola, $name. Personaliza tu búsqueda',
-                    style: type(14, medium, dim),
+                    '¿Qué empleo buscas?',
+                    style: type(small ? 23 : 30, heavy, white),
                   ),
                   space,
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 10,
-                    runSpacing: 9,
-                    children: [
-                      Text('Busco', style: type(size, bold, white)),
-                      choice(
-                        false,
-                        results.query.isEmpty
-                            ? 'cualquier empleo'
-                            : results.query,
-                      ),
-                      Text('en', style: type(size, bold, white)),
-                      choice(
-                        true,
-                        results.city.isEmpty ? 'Colombia' : results.city,
-                      ),
-                    ],
+                  bar,
+                  const SizedBox(height: 14),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final idea in _ideas)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ActionChip(
+                              label: Text(idea),
+                              labelStyle: type(12.5, bold, dim),
+                              backgroundColor: const Color(0xff1a4246),
+                              side: BorderSide.none,
+                              shape: const StadiumBorder(),
+                              onPressed: () => pick(term, idea),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
             if (b.maxWidth > 985) ...[
-              space,
-              const SizedBox(
-                height: 104,
-                child: VerticalDivider(width: 36, color: Color(0xff365155)),
-              ),
-              space,
-              SizedBox(
-                width: 204,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PUBLICADAS POR DÍA',
-                      style: type(10, bold, dim).copyWith(letterSpacing: 1.3),
-                    ),
-                    gap,
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        for (var i = 0; i < 7; i++)
-                          Column(
-                            children: [
-                              Text(
-                                '${counts[i]}',
-                                style: type(11, bold, i == 6 ? lime : dim),
-                              ),
-                              const SizedBox(height: 4),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 370),
-                                height:
-                                    2 +
-                                    39 *
-                                        counts[i] /
-                                        math.max(1, counts.reduce(math.max)),
-                                width: 19,
-                                decoration: BoxDecoration(
-                                  color: i == 6
-                                      ? lime
-                                      : aqua.withValues(alpha: .63),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                i == 6
-                                    ? 'Hoy'
-                                    : '${results.today.subtract(Duration(days: 6 - i)).day}',
-                                style: type(10, bold, dim),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+              const SizedBox(width: 34),
+              _Week(results),
             ],
           ],
         ),
       );
     },
   );
+}
+
+/// Ofertas publicadas en cada uno de los últimos siete días.
+class _Week extends StatelessWidget {
+  const _Week(this.results);
+  final SearchResults results;
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = List.filled(7, 0);
+    for (final job in results.jobs) {
+      if (job.published == null) continue;
+      final days = results.today.difference(job.published!).inDays;
+      if (days >= 0 && days < 7) counts[6 - days]++;
+    }
+    final top = math.max(1, counts.reduce(math.max));
+    return SizedBox(
+      width: 212,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'PUBLICADAS POR DÍA',
+            style: type(10, bold, dim).copyWith(letterSpacing: 1.3),
+          ),
+          gap,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < 7; i++)
+                Column(
+                  children: [
+                    Text(
+                      '${counts[i]}',
+                      style: type(11, bold, i == 6 ? lime : dim),
+                    ),
+                    const SizedBox(height: 4),
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 370),
+                      height: 2 + 62 * counts[i] / top,
+                      width: 19,
+                      decoration: BoxDecoration(
+                        color: i == 6 ? lime : aqua.withValues(alpha: .63),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      i == 6
+                          ? 'Hoy'
+                          : '${results.today.subtract(Duration(days: 6 - i)).day}',
+                      style: type(10, bold, dim),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class Spotlight extends StatefulWidget {
@@ -439,7 +411,7 @@ class _SpotlightState extends State<Spotlight> {
                             'experience' => Icons.timeline_rounded,
                             'education' => Icons.school_outlined,
                             _ => Icons.work_outline_rounded,
-                          }, j.field(key)),
+                          }, key == 'experience' ? j.experienceLabel : j.field(key)),
                     ],
                   ),
                   if (j.field('description').isNotEmpty) ...[
