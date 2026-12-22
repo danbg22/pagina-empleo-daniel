@@ -496,10 +496,18 @@ class Notebook {
   Notebook([this.uid = '']);
   final String uid;
   String get localKey => uid.isEmpty ? key : '$key.$uid';
+  final synced = <String>{};
   final saved = <String, Job>{};
   final applied = <String, Job>{};
   final steps = <String, String>{};
   final searches = <Json>[];
+  final recent = <Json>[];
+  void remember(String term, String place) {
+    if (term.trim().isEmpty && place.trim().isEmpty) return;
+    recent.insert(0, {'query': term.trim(), 'city': place.trim()});
+    if (recent.length > 12) recent.removeLast();
+  }
+
   final views = <String>{};
   final history = <String, Job>{};
   static const historyLimit = 100;
@@ -519,6 +527,7 @@ class Notebook {
       final text = prefs.getString(localKey);
       if (text == null) return true;
       final json = jsonDecode(text) as Json;
+      synced.addAll((json['synced'] as List? ?? []).cast<String>());
       for (final group in ['saved', 'applied', 'history']) {
         for (final row in (json[group] as List? ?? []).cast<Json>()) {
           final job = Job(row);
@@ -532,6 +541,7 @@ class Notebook {
         }
       }
       steps.addAll((json['steps'] as Json).cast<String, String>());
+      recent.addAll((json['recent'] as List? ?? []).cast<Json>().take(12));
       searches.addAll((json['searches'] as List).cast<Json>());
       views.addAll((json['views'] as List? ?? []).cast<String>());
       return true;
@@ -552,11 +562,15 @@ class Notebook {
     }
     final known = searches.map(jsonEncode).toSet();
     searches.addAll(other.searches.where((e) => known.add(jsonEncode(e))));
+    for (final item in other.recent.reversed) {
+      remember(item['query'], item['city']);
+    }
     views.addAll(other.views);
     other.history.values.forEach(recordView);
   }
 
   void saveJob(Job job) {
+    if (uid.isEmpty) return;
     if (saved.remove(job.id) == null) saved[job.id] = job;
   }
 
@@ -576,10 +590,12 @@ class Notebook {
       return await prefs.setString(
         localKey,
         jsonEncode({
+          'synced': synced.toList(),
           'saved': saved.values.map((j) => j.data).toList(),
           'applied': applied.values.map((j) => j.data).toList(),
           'steps': steps,
           'searches': searches,
+          'recent': recent,
           'views': views.toList(),
           // Limita el tamaño de las fichas que solo devolvió la búsqueda.
           'history': [
@@ -597,4 +613,79 @@ class Notebook {
       return false;
     }
   }
+}
+
+/// Pondera las últimas consultas explícitas. Los sondeos y las páginas no votan.
+List<Job> recommended(
+  List<Job> catalog,
+  List<Json> recent,
+  String profession,
+  DateTime today,
+) {
+  const stop = {
+    'de',
+    'la',
+    'en',
+    'los',
+    'las',
+    'el',
+    'para',
+    'y',
+    'del',
+    'con',
+    'a',
+  };
+  final words = RegExp(r'[^a-z0-9+#]+');
+  Set<String> tokens(String text) => fold(
+    text,
+  ).split(words).where((w) => w.isNotEmpty && !stop.contains(w)).toSet();
+  final terms = <String, double>{}, cities = <String, double>{};
+  void add(String text, double weight) {
+    final keys = tokens(text);
+    for (final key in keys) {
+      terms[key] = (terms[key] ?? 0) + weight / keys.length;
+    }
+  }
+
+  final n = recent.length;
+  for (var i = 0; i < n; i++) {
+    final weight = 2 * (n - i) / (n * (n + 1));
+    add(recent[i]['query'], weight);
+    final place = fold(recent[i]['city']).split(',').first.trim();
+    if (place.isNotEmpty && place != 'colombia') {
+      cities[place] = (cities[place] ?? 0) + weight;
+    }
+  }
+  add(profession, .8);
+  if (terms.isEmpty && cities.isEmpty) {
+    return catalog.where((job) => !job.expired(today)).toList();
+  }
+  final ranked = <(Job, double, int)>[];
+  for (final (index, job) in catalog.indexed) {
+    if (job.expired(today)) continue;
+    final title = tokens(job.title);
+    final other = tokens(
+      '${job.company} ${job.field("category")} ${job.portal}',
+    );
+    double score = 0;
+    for (final term in terms.entries) {
+      if (title.contains(term.key)) {
+        score += term.value;
+      } else if (other.contains(term.key)) {
+        score += .45 * term.value;
+      }
+    }
+    if (terms.isNotEmpty && score == 0) continue;
+    final place = fold(job.city);
+    for (final city in cities.entries) {
+      if (place.contains(city.key)) score += city.value * .35;
+    }
+    if (score > 0) {
+      ranked.add((job, score, index));
+    }
+  }
+  ranked.sort(
+    (a, b) => a.$2 == b.$2 ? a.$3.compareTo(b.$3) : b.$2.compareTo(a.$2),
+  );
+  return ranked.map((item) => item.$1).toList();
 }

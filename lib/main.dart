@@ -58,12 +58,19 @@ class Home extends StatefulWidget {
 String countLabel(int n) =>
     '${NumberFormat.decimalPattern('es_CO').format(n)} ${n == 1 ? "oferta" : "ofertas"}';
 
-const pages = ['Buscar empleo', 'Guardados', 'Postulaciones', 'Historial'];
+const pages = [
+  'Buscar empleo',
+  'Guardados',
+  'Postulaciones',
+  'Historial',
+  'Ofertas para mí',
+];
 const icons = [
   Icons.search_rounded,
   Icons.bookmark_border_rounded,
   Icons.work_outline_rounded,
   Icons.history_rounded,
+  Icons.auto_awesome_rounded,
 ];
 const sorts = [
   'Relevancia',
@@ -81,8 +88,53 @@ class _HomeState extends State<Home> {
       ? ''
       : widget.account.user!['name'].toString().split(' ').first;
   Set<String> get seen => book.views;
-  int savedCount = 0;
-  bool invited = false;
+  final saving = <String>{};
+  late final profileIds = (widget.account.user?['saved'] as List? ?? [])
+      .cast<String>()
+      .toSet();
+  String get profession => widget.account.user?['profession'] ?? '';
+  late final suggestions = SearchResults(widget.api);
+  Timer? retry;
+  List<Job> matches = [];
+  bool restored = false;
+  void refreshMatches() {
+    retry?.cancel();
+    if (!mounted) return;
+    restoreBookmarks(suggestions.jobs);
+    if (tab != 4) return;
+    if (!suggestions.busy) {
+      retry = Timer(
+        Duration(seconds: suggestions.loading || suggestions.growing ? 10 : 60),
+        () => suggestions.search('', '', poll: true),
+      );
+    }
+    setState(
+      () => matches = recommended(
+        (results.query.isEmpty && results.city.isEmpty)
+            ? suggestions.jobs
+            : {
+                for (final job in [...suggestions.jobs, ...results.jobs])
+                  job.id: job,
+              }.values.toList(),
+        book.recent,
+        profession,
+        suggestions.today,
+      ),
+    );
+  }
+
+  void restoreBookmarks(List<Job> jobs) {
+    if (!restored || guest || profileIds.isEmpty) return;
+    for (final job in jobs) {
+      if (profileIds.contains(job.id)) {
+        final previous = book.saved[job.id];
+        book.saved[job.id] = previous == null
+            ? job
+            : Job({...previous.data, ...job.data});
+      }
+    }
+  }
+
   bool stack = false;
   String viewed = 'Todas';
   late final results = SearchResults(widget.api);
@@ -96,6 +148,7 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     results.addListener(changed);
+    suggestions.addListener(refreshMatches);
     if (widget.initial?.jobs.isNotEmpty ?? false) {
       results.adopt(widget.initial!);
       changed();
@@ -106,8 +159,18 @@ class _HomeState extends State<Home> {
       if (!mounted) return;
       setState(() {
         book.views.addAll(widget.account.views);
-        savedCount = book.saved.length;
+        restored = true;
+        if (!guest) {
+          book.saved.removeWhere(
+            (id, _) => book.synced.contains(id) && !profileIds.contains(id),
+          );
+          book.synced
+            ..clear()
+            ..addAll(profileIds);
+        }
+        restoreBookmarks(results.jobs);
       });
+      if (tab == 4) refreshMatches();
       if (!ok) {
         notice(
           context,
@@ -118,6 +181,7 @@ class _HomeState extends State<Home> {
   }
 
   void changed() {
+    restoreBookmarks(results.jobs);
     poll?.cancel();
     if (!results.busy && results.page == 1) {
       poll = Timer(
@@ -138,6 +202,8 @@ class _HomeState extends State<Home> {
   void dispose() {
     poll?.cancel();
     results.dispose();
+    retry?.cancel();
+    suggestions.dispose();
     term.dispose();
     city.dispose();
     scroll.dispose();
@@ -149,12 +215,30 @@ class _HomeState extends State<Home> {
       tab = page;
       limit = 12;
     });
+    retry?.cancel();
+    if (page == 4) {
+      if (results.query.isEmpty &&
+          results.city.isEmpty &&
+          !results.practices &&
+          results.page == 1 &&
+          results.jobs.isNotEmpty) {
+        suggestions.adopt(results);
+        refreshMatches();
+        suggestions.search('', '', poll: true);
+      } else {
+        suggestions.search('', '');
+      }
+    }
     if (scroll.hasClients) scroll.jumpTo(0);
   }
 
   void submit() {
     FocusScope.of(context).unfocus();
     go(0);
+    if (term.text.trim().isNotEmpty || city.text.trim().isNotEmpty) {
+      book.remember(term.text, city.text);
+      unawaited(persist());
+    }
     results.search(term.text, city.text, practices: filters.practices);
   }
 
@@ -176,25 +260,55 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> persist() async {
-    final added = book.saved.length > savedCount;
-    savedCount = book.saved.length;
     setState(() {});
-    final stored = await book.store();
-    if (!mounted) return;
-    if (!stored) {
+    if (!await book.store() && mounted) {
       notice(context, 'No se pudo guardar en este navegador.');
-    } else if (guest && added && !invited) {
-      invited = true;
+    }
+  }
+
+  Future<String> toggleOffer(Job job) async {
+    if (guest) {
       notice(
         context,
-        'Oferta guardada en este navegador. El perfil es opcional.',
+        'Ingresa para guardar ofertas.',
         action: SnackBarAction(
-          label: 'Crear perfil',
+          label: 'Ingresar',
           textColor: lime,
-          onPressed: () => widget.openProfile(true),
+          onPressed: () => widget.openProfile(false),
         ),
       );
+      return '';
     }
+    if (!restored || !saving.add(job.id)) return '';
+    final add = !book.saved.containsKey(job.id);
+    try {
+      await widget.account.post('bookmark', {
+        'uid': book.uid,
+        'id': job.id,
+        'save': add,
+      });
+      if (!mounted) return '';
+      if (add) {
+        profileIds.add(job.id);
+        book.synced.add(job.id);
+      } else {
+        profileIds.remove(job.id);
+        book.synced.remove(job.id);
+      }
+      widget.account.user!['saved'] = profileIds.toList();
+      book.saveJob(job);
+      await persist();
+      return add ? 'Oferta guardada' : 'Oferta eliminada de Guardados';
+    } catch (e) {
+      return e is StateError ? e.message : 'No se pudo actualizar Guardados.';
+    } finally {
+      saving.remove(job.id);
+    }
+  }
+
+  Future<void> saveOffer(Job job) async {
+    final message = await toggleOffer(job);
+    if (mounted && message.isNotEmpty) notice(context, message);
   }
 
   void saveSearch() {
@@ -232,6 +346,7 @@ class _HomeState extends State<Home> {
       context,
       Details(
         job: job,
+        toggle: toggleOffer,
         book: book,
         api: widget.api,
         onChange: () {
@@ -253,27 +368,6 @@ class _HomeState extends State<Home> {
     );
   }
 
-  PopupMenuItem<String> profileAction(
-    String value,
-    IconData icon,
-    String label,
-  ) => PopupMenuItem(
-    value: value,
-    height: 56,
-    child: Row(
-      children: [
-        CircleAvatar(
-          radius: 16,
-          backgroundColor: mint,
-          child: Icon(icon, color: teal, size: 18),
-        ),
-        space,
-        Text(label, style: type(14, bold)),
-        const Spacer(),
-        const Icon(Icons.chevron_right_rounded, color: teal, size: 18),
-      ],
-    ),
-  );
   void compare(Job j) {
     if (comparison.length == 3 && !comparison.containsKey(j.id)) {
       notice(
@@ -291,6 +385,7 @@ class _HomeState extends State<Home> {
   List<Job> _filtered = [];
   Object? _filteredFor;
   List<Job> get filtered {
+    if (tab == 4) return matches;
     if (tab != 0) return _select();
     final key = Object.hash(
       results.jobs,
@@ -347,7 +442,7 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final mobile = width < 990;
+    final mobile = width < 1120;
     final pad = width < 620 ? 14.0 : 32.0;
     final listings = filtered;
     return Scaffold(
@@ -390,8 +485,8 @@ class _HomeState extends State<Home> {
                               width: 860,
                             ),
                       style: FilledButton.styleFrom(
-                        backgroundColor: mint,
-                        foregroundColor: teal,
+                        backgroundColor: lime,
+                        foregroundColor: night,
                         disabledForegroundColor: border,
                       ),
                       child: const Text('Comparar'),
@@ -399,7 +494,7 @@ class _HomeState extends State<Home> {
                     IconButton(
                       onPressed: () => setState(comparison.clear),
                       tooltip: 'Vaciar comparación',
-                      icon: const Icon(Icons.close_rounded, color: white),
+                      icon: const Icon(Icons.close_rounded, color: teal),
                     ),
                   ],
                 ),
@@ -413,12 +508,20 @@ class _HomeState extends State<Home> {
               indicatorColor: mint,
               backgroundColor: white,
               surfaceTintColor: Colors.transparent,
-              labelTextStyle: WidgetStatePropertyAll(type(11, medium)),
+              labelTextStyle: WidgetStatePropertyAll(
+                type(width < 370 ? 9 : 11, medium),
+              ),
               destinations: [
                 for (var i = 0; i < pages.length; i++)
                   NavigationDestination(
                     icon: Icon(icons[i], color: tab == i ? teal : muted),
-                    label: ['Buscar', 'Guardados', 'Procesos', 'Historial'][i],
+                    label: [
+                      'Buscar',
+                      'Guardados',
+                      'Procesos',
+                      'Historial',
+                      'Para mí',
+                    ][i],
                   ),
               ],
             ),
@@ -429,7 +532,7 @@ class _HomeState extends State<Home> {
         child: Center(
           child: Container(
             constraints: BoxConstraints(
-              maxWidth: tab == 0 ? 1220 + 2 * pad : 900,
+              maxWidth: (tab == 0 || tab == 4) ? 1220 + 2 * pad : 900,
             ),
             padding: EdgeInsets.fromLTRB(pad, width < 620 ? 14 : 24, pad, 48),
             child: Column(
@@ -442,12 +545,40 @@ class _HomeState extends State<Home> {
                     results: results,
                     onSearch: submit,
                   ),
-                  const SizedBox(height: 18),
-                  DiscoveryFilters(
-                    filters: filters,
-                    jobs: results.jobs,
-                    onChanged: refine,
-                    count: () => filtered.length,
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 4),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: width < 620 ? 12 : 22,
+                      vertical: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(12),
+                        bottom: Radius.circular(24),
+                      ),
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xffd6f1e6),
+                          Color(0xffeff9f3),
+                          Color(0xffddeeea),
+                        ],
+                      ),
+                      border: Border.all(color: const Color(0xffc5e6db)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x13043d35),
+                          offset: Offset(0, 5),
+                          blurRadius: 16,
+                        ),
+                      ],
+                    ),
+                    child: DiscoveryFilters(
+                      filters: filters,
+                      jobs: results.jobs,
+                      onChanged: refine,
+                      count: () => filtered.length,
+                    ),
                   ),
                   const SizedBox(height: 22),
                   toolbar(listings.length, width < 750),
@@ -481,13 +612,72 @@ class _HomeState extends State<Home> {
                           results.loading ||
                           results.error != null))
                     offers(listings),
+                ] else if (tab == 4) ...[
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: const BoxDecoration(
+                      gradient: forest,
+                      borderRadius: corners,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            roundGlyph(Icons.auto_awesome_rounded),
+                            gap,
+                            Expanded(
+                              child: Text(
+                                'Ofertas para mí',
+                                style: type(23, heavy, white),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Actualizar recomendaciones',
+                              onPressed: () => go(4),
+                              icon: const Icon(Icons.refresh_rounded),
+                            ),
+                          ],
+                        ),
+                        gap,
+                        Text(
+                          book.recent.isEmpty && profession.isEmpty
+                              ? 'Empieza con estas ofertas. Busca un cargo o una ciudad para personalizar esta selección.'
+                              : 'Priorizamos ${[if (profession.isNotEmpty) 'tu profesión ($profession)', if (book.recent.isNotEmpty) 'tus búsquedas más recientes'].join(' y ')}.',
+                          style: type(14, medium, white),
+                        ),
+                      ],
+                    ),
+                  ),
+                  space,
+                  if (suggestions.busy ||
+                      suggestions.loading ||
+                      (suggestions.growing && listings.isEmpty)) ...[
+                    const LinearProgressIndicator(),
+                    gap,
+                    Text(
+                      'Buscando coincidencias en el catálogo…',
+                      style: type(13, medium, muted),
+                    ),
+                    space,
+                  ],
+                  if (suggestions.error != null)
+                    Text(suggestions.error!, style: type(14, bold)),
+                  if (listings.isNotEmpty ||
+                      !(suggestions.busy ||
+                          suggestions.loading ||
+                          suggestions.growing ||
+                          suggestions.error != null))
+                    offers(listings),
                 ] else ...[
                   Text(pages[tab], style: type(28, heavy)),
                   gap,
                   Text(
                     [
                       '',
-                      'Guarda ofertas con el marcador y compáralas antes de postularte. Aquí también puedes repetir tus búsquedas guardadas.',
+                      guest
+                          ? 'Ingresa con tu perfil para guardar ofertas. Aquí también puedes repetir tus búsquedas guardadas.'
+                          : 'Usa el marcador para guardar ofertas en tu perfil. Aquí también puedes repetir búsquedas.',
                       'Postúlate en el sitio original y registra aquí tu avance. Abre cada oferta para actualizar su estado.',
                       'Aquí aparecen las últimas ${Notebook.historyLimit} ofertas que abriste, de la más reciente a la más antigua. Las reconocerás por la etiqueta «Vista».',
                     ][tab],
@@ -495,7 +685,9 @@ class _HomeState extends State<Home> {
                   ),
                   gap,
                   Text(
-                    'Guardado solo en este navegador.',
+                    tab == 1
+                        ? 'Las búsquedas guardadas se conservan en este navegador.'
+                        : 'Guardado solo en este navegador.',
                     style: type(12.5, medium, muted),
                   ),
                   space,
@@ -602,49 +794,27 @@ class _HomeState extends State<Home> {
                       ? widget.logout()
                       : widget.openProfile(choice == 'create'),
                   itemBuilder: (_) => [
-                    PopupMenuItem<String>(
-                      enabled: false,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(16),
-                        decoration: const BoxDecoration(
-                          borderRadius: corners,
-                          gradient: LinearGradient(
-                            colors: [night, Color(0xff106657)],
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              guest ? 'Exploras como visitante' : 'Hola, $name',
-                              style: type(16, heavy, lime),
-                            ),
-                            gap,
-                            Text(
-                              guest
-                                  ? 'Puedes buscar y guardar ofertas sin crear una cuenta.'
-                                  : 'Tu espacio en Camello',
-                              style: type(12, medium, white),
-                            ),
-                          ],
-                        ),
-                      ),
+                    menuTitle(
+                      guest ? 'Exploras como visitante' : 'Hola, $name',
+                      guest
+                          ? 'Ingresa para guardar ofertas en tu perfil.'
+                          : profession.isEmpty
+                          ? 'Tu espacio en Camello'
+                          : profession,
                     ),
                     if (guest) ...[
-                      profileAction(
+                      menuAction(
                         'login',
                         Icons.login_rounded,
                         'Iniciar sesión',
                       ),
-                      profileAction(
+                      menuAction(
                         'create',
                         Icons.person_add_alt_rounded,
                         'Crear perfil',
                       ),
                     ] else
-                      profileAction(
+                      menuAction(
                         'logout',
                         Icons.logout_rounded,
                         'Cerrar sesión',
@@ -685,21 +855,40 @@ class _HomeState extends State<Home> {
   Widget toolbar(int count, bool narrow) {
     final ordering = PopupMenuButton<String>(
       tooltip: 'Ordenar ofertas',
-      initialValue: sort,
+      constraints: const BoxConstraints(minWidth: 248, maxWidth: 280),
       color: white,
       position: PopupMenuPosition.under,
       onSelected: (s) => setState(() => sort = s),
       itemBuilder: (context) => [
-        for (final s in sorts) PopupMenuItem(value: s, child: Text(s)),
+        menuTitle('Ordenar ofertas'),
+        for (final (i, s) in sorts.indexed)
+          menuAction(
+            s,
+            [
+              Icons.tune_rounded,
+              Icons.schedule_rounded,
+              Icons.payments_outlined,
+              Icons.event_busy_outlined,
+            ][i],
+            s,
+            selected: s == sort,
+          ),
       ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      child: Container(
+        decoration: const ShapeDecoration(color: mint, shape: StadiumBorder()),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.swap_vert_rounded, size: 19, color: teal),
             const SizedBox(width: 5),
-            Text(sort, style: type(13, bold)),
+            Flexible(
+              child: Text(
+                sort,
+                overflow: TextOverflow.ellipsis,
+                style: type(13, bold),
+              ),
+            ),
           ],
         ),
       ),
@@ -712,11 +901,17 @@ class _HomeState extends State<Home> {
           )
         : TextButton.icon(
             onPressed: saveSearch,
+            style: TextButton.styleFrom(
+              backgroundColor: mint,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+            ),
             icon: const Icon(Icons.bookmark_add_outlined, size: 19),
             label: const Text('Guardar búsqueda'),
           );
     final options = PopupMenuButton<String>(
       tooltip: 'Más opciones',
+      constraints: const BoxConstraints(minWidth: 240, maxWidth: 270),
+      offset: const Offset(0, 8),
       color: white,
       position: PopupMenuPosition.under,
       icon: const Icon(Icons.more_horiz_rounded, color: teal),
@@ -733,15 +928,26 @@ class _HomeState extends State<Home> {
         }
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(value: 'refresh', child: Text('Actualizar')),
-        PopupMenuItem(
-          value: 'view',
-          child: Text(stack ? 'Ver como lista' : 'Ver una a una'),
+        menuTitle('Opciones de búsqueda'),
+        menuAction('refresh', Icons.refresh_rounded, 'Actualizar'),
+        menuAction(
+          'view',
+          stack ? Icons.grid_view_rounded : Icons.view_carousel_outlined,
+          stack ? 'Ver como lista' : 'Ver una a una',
         ),
-        const PopupMenuItem(value: 'reset', child: Text('Limpiar todo')),
+        menuAction('reset', Icons.filter_alt_off_outlined, 'Limpiar todo'),
         const PopupMenuDivider(),
-        for (final v in ['Todas', 'Sin abrir', 'Vistas'])
-          CheckedPopupMenuItem(value: v, checked: viewed == v, child: Text(v)),
+        for (final (i, v) in ['Todas', 'Sin abrir', 'Vistas'].indexed)
+          menuAction(
+            v,
+            [
+              Icons.apps_rounded,
+              Icons.visibility_off_outlined,
+              Icons.visibility_outlined,
+            ][i],
+            v,
+            selected: viewed == v,
+          ),
       ],
     );
     return Padding(
@@ -761,7 +967,9 @@ class _HomeState extends State<Home> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(child: ordering),
+              gap,
               save,
+              gap,
               options,
             ],
           ),
@@ -791,7 +999,8 @@ class _HomeState extends State<Home> {
 
   /// Dos columnas del mismo alto en pantallas anchas y una en las demás.
   Widget cards(List<Job> items) {
-    final columns = tab == 0 && MediaQuery.sizeOf(context).width >= 1160
+    final columns =
+        (tab == 0 || tab == 4) && MediaQuery.sizeOf(context).width >= 1160
         ? 2
         : 1;
     return Column(
@@ -826,10 +1035,7 @@ class _HomeState extends State<Home> {
     step: book.steps[job.id],
     viewed: seen.contains(job.id),
     today: results.today,
-    toggle: () {
-      book.saveJob(job);
-      persist();
-    },
+    toggle: () => saveOffer(job),
     onOpen: () => showDetails(job),
     compare: () => compare(job),
     selected: comparison.containsKey(job.id),
@@ -852,10 +1058,7 @@ class _HomeState extends State<Home> {
           ),
           jobs: items,
           open: showDetails,
-          save: (j) {
-            book.saveJob(j);
-            persist();
-          },
+          save: saveOffer,
           compare: compare,
           selected: comparison.keys.toSet(),
           seen: seen,
@@ -911,6 +1114,7 @@ class _HomeState extends State<Home> {
             'Aún no has guardado ofertas',
             'Aún no tienes postulaciones',
             'Aún no has abierto ofertas',
+            'Aún no hay coincidencias para ti',
           ][tab],
           style: type(18, bold),
           textAlign: TextAlign.center,
@@ -919,17 +1123,30 @@ class _HomeState extends State<Home> {
         Text(
           [
             'Prueba otro cargo o quita algún filtro.',
-            'Usa el marcador de una oferta para consultarla después.',
+            guest
+                ? 'Inicia sesión o crea un perfil para empezar.'
+                : 'Usa el marcador de una oferta para consultarla después.',
             'En el detalle de la oferta selecciona el estado de tu postulación.',
             'Abre el detalle de una oferta para volver a encontrarla aquí.',
+            'Prueba una búsqueda con otro cargo o especialidad.',
           ][tab],
           textAlign: TextAlign.center,
           style: type(14, medium, muted),
         ),
         space,
         FilledButton(
-          onPressed: tab == 0 ? reset : () => go(0),
-          child: Text(tab == 0 ? 'Ver todas las ofertas' : 'Buscar empleo'),
+          onPressed: tab == 1 && guest
+              ? () => widget.openProfile(false)
+              : tab == 0
+              ? reset
+              : () => go(0),
+          child: Text(
+            tab == 1 && guest
+                ? 'Ingresar'
+                : tab == 0
+                ? 'Ver todas las ofertas'
+                : 'Buscar empleo',
+          ),
         ),
       ],
     ),

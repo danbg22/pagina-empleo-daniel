@@ -66,11 +66,22 @@ class LocalProfilesTest(unittest.TestCase):
         self.path = Path(temp.name) / "camello" / "profiles.sqlite3"
         self.store = local.LocalProfiles(self.path, SECRET)
 
+    def test_bookmarks_and_profession_by_account(self):
+        first = self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT, "Abogada")
+        self.store.register("otro@example.invalid", PASSWORD, NAME, "12345678")
+        self.store.bookmark(first["uid"], JOB, True)
+        self.store.bookmark(first["uid"], JOB, True)
+        store = local.LocalProfiles(self.path, SECRET)
+        self.assertEqual(store.login(EMAIL, PASSWORD), first | {"saved": [JOB]})
+        self.assertEqual(store.login("otro@example.invalid", PASSWORD)["saved"], [])
+        store.bookmark(first["uid"], JOB, False)
+        self.assertEqual(store.login(EMAIL, PASSWORD)["saved"], [])
+
     def test_private_file_and_login_after_restart(self):
         if os.name == "posix":
             self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         user = self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT)
-        self.assertEqual(set(user), {"uid", "idToken", "name", "email"})
+        self.assertEqual(set(user), {"uid", "idToken", "name", "email", "profession", "saved"})
         self.assertEqual(user["idToken"], user["uid"])
         self.assertEqual(user["name"], NAME)
         self.assertEqual(local.LocalProfiles(self.path, SECRET).login(EMAIL.upper(), PASSWORD), user)

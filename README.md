@@ -42,7 +42,9 @@ Este entorno sirve para desarrollar y probar Camello. Para mantener un catálogo
 
 El filtro **Prácticas** reúne las plazas que el Servicio Público de Empleo declara como práctica (`PLAZA_PRACTICA`) y las que se reconocen por su título o descripción (`backend/practices.py`). El barrido periódico consulta además «contrato de aprendizaje», «etapa productiva», «practicante» y «pasante». Con el filtro activo, `/api/jobs?practices=1` busca prácticas por cargo y ciudad. Estas ofertas se conservan hasta 60 días desde su publicación mientras sigan vigentes en la fuente. Las demás se muestran durante 30 días.
 
-El perfil es opcional. El navegador conserva los guardados, las búsquedas y el historial de las últimas 100 ofertas abiertas. Al ingresar se transfieren al espacio local de la cuenta. Las búsquedas guardadas se encuentran en Guardados. El historial muestra primero la oferta vista más recientemente.
+Se puede buscar sin cuenta. Para guardar una oferta se requiere una sesión activa. El servidor guarda en el perfil los identificadores de las ofertas marcadas y la profesión opcional. El navegador conserva una copia de las fichas, el seguimiento, las búsquedas guardadas y el historial de las últimas 100 ofertas vistas. Al abrir el perfil desde otro navegador se recuperan las fichas que vuelven a aparecer en el catálogo.
+
+**Ofertas para mí** ordena las ofertas vigentes por coincidencias con la profesión y las últimas 12 búsquedas explícitas del navegador. Los términos más frecuentes y recientes tienen mayor peso. La ciudad ayuda a ordenar las coincidencias. Sin preferencias se muestra el catálogo general.
 
 ## Barrido nacional y empresas del exterior
 

@@ -93,8 +93,20 @@ class Criteria extends StatelessWidget {
           icon: const Icon(Icons.expand_more_rounded, color: muted),
           onSelected: (value) => pick(city, value),
           itemBuilder: (_) => [
-            const PopupMenuItem(value: '', child: Text('Toda Colombia')),
-            for (final c in _cities) PopupMenuItem(value: c, child: Text(c)),
+            menuTitle('Ubicación'),
+            menuAction(
+              '',
+              Icons.public_rounded,
+              'Toda Colombia',
+              selected: city.text.isEmpty,
+            ),
+            for (final c in _cities)
+              menuAction(
+                c,
+                Icons.location_on_outlined,
+                c,
+                selected: city.text == c,
+              ),
           ],
         ),
       );
@@ -135,7 +147,10 @@ class Criteria extends StatelessWidget {
       return Container(
         padding: EdgeInsets.all(small ? 18 : 30),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(24),
+            bottom: Radius.circular(12),
+          ),
           gradient: const LinearGradient(colors: [night, Color(0xff0d373d)]),
         ),
         child: Row(
@@ -410,9 +425,9 @@ class _SpotlightState extends State<Spotlight> {
                           Fact(
                             switch (key) {
                               'mode' => Icons.domain_outlined,
-                              'experience' => Icons.timeline_rounded,
+                              'experience' => Icons.work_outline_rounded,
                               'education' => Icons.school_outlined,
-                              _ => Icons.work_outline_rounded,
+                              _ => Icons.description_outlined,
                             },
                             key == 'experience'
                                 ? j.experienceLabel

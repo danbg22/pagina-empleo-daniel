@@ -93,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError()
-            if self.path not in ("/api/register", "/api/login", "/api/logout", "/api/view"):
+            if self.path not in ("/api/register", "/api/login", "/api/logout", "/api/view", "/api/bookmark"):
                 return self.result({}, 404)
             result, sid = self.server.sessions.handle(self.session_id(), self.path[5:], data)
             if sid is not None:

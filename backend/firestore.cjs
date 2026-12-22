@@ -23,13 +23,22 @@ async function run(input) {
     case 'register':
       if (!/^[0-9a-f]{64}$/.test(data.digest)) throw Error();
       await api.post(path+':commit', {writes:[
-        create(profile,{email:data.email, name:data.name, verifier:data.verifier, registeredAt:new Date().toISOString()}),
+        create(profile,{email:data.email, name:data.name, profession:data.profession, verifier:data.verifier, registeredAt:new Date().toISOString()}),
         create(root+'/documentsByHash/'+data.digest,{uid})
       ]},silent);
       return {};
     case 'login': {
       const doc = (await api.get('/'+profile,silent)).body;
-      return Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,v.stringValue]));
+      return Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,k==='saved'?(v.arrayValue?.values||[]).map(x=>x.stringValue):v.stringValue]));
+    }
+    case 'bookmark': {
+      if (!/^[0-9a-f]{24}$/.test(data.id)) throw Error();
+      const op = data.save ? 'appendMissingElements' : 'removeAllFromArray';
+      await api.post(path+':commit',{writes:[{
+        transform:{document:profile,fieldTransforms:[{fieldPath:'saved',[op]:{values:[{stringValue:data.id}]}}]},
+        currentDocument:{exists:true}
+      }]},silent);
+      return {};
     }
     case 'record':
       if (!/^[0-9a-f]{24}$/.test(data.id)) throw Error();

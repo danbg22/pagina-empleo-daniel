@@ -118,6 +118,10 @@ class LocalProfiles:
             db.execute("""CREATE TABLE IF NOT EXISTS profiles (
                 uid TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL,
                 email_hash TEXT NOT NULL UNIQUE, document_hash TEXT NOT NULL UNIQUE)""")
+            if "profession" not in {row[1] for row in db.execute("PRAGMA table_info(profiles)")}:
+                db.execute("ALTER TABLE profiles ADD COLUMN profession TEXT NOT NULL DEFAULT ''")
+            db.execute("""CREATE TABLE IF NOT EXISTS bookmarks (
+                uid TEXT NOT NULL REFERENCES profiles(uid), job TEXT NOT NULL, PRIMARY KEY(uid, job))""")
             db.execute("""CREATE TABLE IF NOT EXISTS views (
                 uid TEXT NOT NULL REFERENCES profiles(uid), job TEXT NOT NULL, viewed TEXT NOT NULL,
                 visits INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(uid, job))""")
@@ -138,27 +142,36 @@ class LocalProfiles:
         except UnicodeError:
             raise _error(400, "Revisa el correo electrónico.") from None
 
-    def register(self, email, password, name, document):
+    def register(self, email, password, name, document, profession=""):
         email, name, document_key = normalize(email, password, name, document, self._secret)
         uid = secrets.token_hex(16)
-        values = uid, name, hash_password(password), self._email_key(email), document_key
+        values = uid, name, hash_password(password), self._email_key(email), document_key, profession
         # Las dos restricciones UNIQUE se comprueban en una única escritura.
         with self._db() as db:
-            added = db.execute("""INSERT INTO profiles(uid, name, password_hash, email_hash, document_hash)
-                                 VALUES(?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""", values)
+            added = db.execute("""INSERT INTO profiles(uid, name, password_hash, email_hash, document_hash, profession)
+                                 VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""", values)
             if added.rowcount != 1:
                 raise _error(409, _CONFLICT)
-        return {"uid": uid, "name": name, "email": email, "idToken": uid}
+        return {"uid": uid, "name": name, "email": email, "idToken": uid, "profession": profession, "saved": []}
 
     def login(self, email, password):
         from .firebase_auth import _credentials
         email = _credentials(email, password)["email"]
         with self._db() as db:
-            row = db.execute("SELECT uid, name, password_hash FROM profiles WHERE email_hash=?",
+            row = db.execute("SELECT uid, name, password_hash, profession FROM profiles WHERE email_hash=?",
                              (self._email_key(email),)).fetchone()
         if not verify_password(password, row[2] if row else "") or not row:
             raise _error(401, _LOGIN)
-        return {"uid": row[0], "name": row[1], "email": email, "idToken": row[0]}
+        with self._db() as db:
+            saved = [j for j, in db.execute("SELECT job FROM bookmarks WHERE uid=? ORDER BY rowid", (row[0],))]
+        return {"uid": row[0], "name": row[1], "email": email, "idToken": row[0],
+                "profession": row[3], "saved": saved}
+
+    def bookmark(self, uid, job, save):
+        with self._db() as db:
+            self._require_profile(db, uid)
+            db.execute("INSERT OR IGNORE INTO bookmarks(uid,job) VALUES(?,?)" if save else
+                       "DELETE FROM bookmarks WHERE uid=? AND job=?", (uid, job))
 
     @staticmethod
     def _require_profile(db, uid):

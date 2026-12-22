@@ -33,8 +33,81 @@ TextStyle type([
 );
 const bold = FontWeight.w700, heavy = FontWeight.w800, medium = FontWeight.w600;
 
+const forest = LinearGradient(colors: [night, Color(0xff106657)]);
+const citrus = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [lime, aqua],
+);
+
+Widget roundGlyph(IconData icon) => Container(
+  width: 34,
+  height: 34,
+  decoration: const BoxDecoration(
+    shape: BoxShape.circle,
+    gradient: LinearGradient(colors: [mint, Color(0xffd4f3e9)]),
+  ),
+  child: Icon(icon, size: 18, color: teal),
+);
+
+PopupMenuItem<String> menuTitle(String title, [String? subtitle]) =>
+    PopupMenuItem<String>(
+      enabled: false,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(15),
+        decoration: const BoxDecoration(
+          borderRadius: corners,
+          gradient: forest,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: type(16, heavy, lime)),
+            if (subtitle != null) ...[
+              gap,
+              Text(subtitle, style: type(12, medium, white)),
+            ],
+          ],
+        ),
+      ),
+    );
+
+PopupMenuItem<String> menuAction(
+  String value,
+  IconData icon,
+  String label, {
+  bool? selected,
+  Key? key,
+}) => PopupMenuItem<String>(
+  key: key,
+  value: value,
+  height: 52,
+  child: Row(
+    children: [
+      roundGlyph(icon),
+      gap,
+      Expanded(
+        child: Text(
+          label,
+          style: type(13.5, bold, selected == true ? teal : ink),
+        ),
+      ),
+      if (selected != false)
+        Icon(
+          selected == true
+              ? Icons.check_circle_rounded
+              : Icons.chevron_right_rounded,
+          color: teal,
+          size: 18,
+        ),
+    ],
+  ),
+);
+
 ThemeData camelloTheme() {
-  final shape = RoundedRectangleBorder(borderRadius: smallCorners);
+  const shape = StadiumBorder();
   return ThemeData(
     fontFamily: 'Plus Jakarta Sans',
     scaffoldBackgroundColor: paper,
@@ -45,25 +118,69 @@ ThemeData camelloTheme() {
       onSurface: ink,
     ),
     dividerColor: border,
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        shape: shape,
-        backgroundColor: teal,
-        foregroundColor: white,
-        textStyle: type(14, bold),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+    popupMenuTheme: const PopupMenuThemeData(
+      color: white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 12,
+      shadowColor: Color(0x44072c29),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(22)),
       ),
+      position: PopupMenuPosition.under,
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        backgroundColor: mint,
+        foregroundColor: teal,
+        shape: shape,
+      ),
+    ),
+    chipTheme: const ChipThemeData(
+      shape: StadiumBorder(),
+      side: BorderSide.none,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style:
+          FilledButton.styleFrom(
+            shape: shape,
+            backgroundColor: lime,
+            foregroundColor: night,
+            textStyle: type(14, bold),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+          ).copyWith(
+            backgroundBuilder: (context, states, child) =>
+                states.contains(WidgetState.disabled)
+                ? child!
+                : Ink(
+                    decoration: const ShapeDecoration(
+                      gradient: citrus,
+                      shape: StadiumBorder(),
+                      shadows: [
+                        BoxShadow(
+                          color: Color(0x24007869),
+                          blurRadius: 9,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: child,
+                  ),
+          ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         shape: shape,
-        side: const BorderSide(color: border),
+        side: const BorderSide(color: Color(0xffacdcd0)),
         textStyle: type(13, bold),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(textStyle: type(13, bold)),
+      style: TextButton.styleFrom(
+        shape: shape,
+        foregroundColor: teal,
+        textStyle: type(13, bold),
+      ),
     ),
     snackBarTheme: const SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
@@ -92,6 +209,9 @@ class Surface extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: viewed ? const Color(0xffedf5ff) : white,
+    elevation: 2,
+    shadowColor: const Color(0x33043d35),
+    surfaceTintColor: Colors.transparent,
     clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
       borderRadius: corners,
@@ -201,6 +321,7 @@ class Fact extends StatelessWidget {
 }
 
 Color portalColor(String portal) => switch (portal) {
+  'Servicio Público de Empleo' => const Color(0xff006457),
   'LinkedIn' => const Color(0xff0a66c2),
   'Computrabajo' => const Color(0xff2362ac),
   'Magneto' => const Color(0xff6941c6),
@@ -219,7 +340,8 @@ Color portalColor(String portal) => switch (portal) {
 };
 
 class PortalBadge extends StatelessWidget {
-  const PortalBadge(this.portal, {super.key});
+  const PortalBadge(this.portal, {super.key, this.extra = 0});
+  final int extra;
   final String portal;
 
   @override
@@ -228,16 +350,33 @@ class PortalBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .10),
+        gradient: LinearGradient(
+          colors: [
+            Color.alphaBlend(color.withValues(alpha: .09), white),
+            Color.alphaBlend(color.withValues(alpha: .18), white),
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: .10),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
         border: Border.all(color: color.withValues(alpha: .22)),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.language_rounded, size: 15, color: color),
           const SizedBox(width: 6),
-          Flexible(child: Text(portal, style: type(12, bold, color))),
+          Flexible(
+            child: Text(
+              extra > 0 ? '$portal +$extra' : portal,
+              style: type(12, bold, color),
+            ),
+          ),
         ],
       ),
     );
@@ -380,11 +519,19 @@ class JobCard extends StatelessWidget {
           ],
           JobSummary(job, saved: saved, toggle: toggle),
           const SizedBox(height: 14),
-          Text(
-            job.salary,
-            style: job.salaryMin == null
-                ? type(14, medium, muted)
-                : type(18, heavy, teal),
+          Row(
+            children: [
+              const Icon(Icons.payments_outlined, color: teal, size: 18),
+              gap,
+              Expanded(
+                child: Text(
+                  job.salary,
+                  style: job.salaryMin == null
+                      ? type(14, medium, muted)
+                      : type(18, heavy, teal),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -403,7 +550,7 @@ class JobCard extends StatelessWidget {
                   job.field('contract') != job.field('practice'))
                 Fact(Icons.description_outlined, job.field('contract')),
               if (job.experienceLabel.isNotEmpty)
-                Fact(Icons.timeline_rounded, job.experienceLabel),
+                Fact(Icons.work_outline_rounded, job.experienceLabel),
               if (job.field('education').isNotEmpty)
                 Fact(Icons.school_outlined, job.field('education')),
             ],
@@ -411,19 +558,20 @@ class JobCard extends StatelessWidget {
           const SizedBox(height: 16),
           line,
           const SizedBox(height: 10),
+          if (small) ...[
+            PortalBadge(job.portal, extra: job.links.length - 1),
+            gap,
+          ],
           Row(
             children: [
               Expanded(
                 child: Wrap(
                   spacing: 8,
-                  runSpacing: 2,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      job.links.length > 1
-                          ? '${job.portal} +${job.links.length - 1}'
-                          : job.portal,
-                      style: type(12.5, bold, portalColor(job.portal)),
-                    ),
+                    if (!small)
+                      PortalBadge(job.portal, extra: job.links.length - 1),
                     Text(
                       expired ? 'Vencida' : job.age(today),
                       style: type(12.5, medium, muted),
@@ -452,7 +600,8 @@ class JobCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: compare,
                   style: TextButton.styleFrom(
-                    foregroundColor: selected ? teal : muted,
+                    foregroundColor: teal,
+                    backgroundColor: selected ? const Color(0xffcef4e4) : mint,
                   ),
                   icon: Icon(
                     selected
@@ -463,18 +612,16 @@ class JobCard extends StatelessWidget {
                   label: Text(selected ? 'En comparación' : 'Comparar'),
                 ),
               const SizedBox(width: 6),
-              FilledButton(
+              FilledButton.icon(
                 onPressed: onOpen,
                 style: FilledButton.styleFrom(
-                  backgroundColor: mint,
-                  foregroundColor: teal,
-                  shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
+                    horizontal: 14,
                     vertical: 12,
                   ),
                 ),
-                child: const Text('Ver oferta'),
+                icon: const Icon(Icons.north_east_rounded, size: 16),
+                label: const Text('Ver oferta'),
               ),
             ],
           ),

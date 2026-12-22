@@ -24,14 +24,7 @@ class _Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = switch (icon) {
-      Icons.school_outlined ||
-      Icons.calendar_today_outlined => const Color(0xff614aa0),
-      Icons.home_work_outlined ||
-      Icons.public_rounded => const Color(0xff20629b),
-      Icons.emoji_people_rounded => const Color(0xff995019),
-      _ => teal,
-    };
+    const accent = teal;
     final color = active ? white : ink;
     return AnimatedContainer(
       duration: Duration(
@@ -237,22 +230,20 @@ class DiscoveryFilters extends StatelessWidget {
         onChanged();
       },
       itemBuilder: (_) => [
-        PopupMenuItem(
-          value: '',
-          child: Text('Cualquiera', style: type(14)),
+        menuTitle(title),
+        menuAction(
+          '',
+          Icons.all_inclusive_rounded,
+          'Cualquiera',
+          selected: value == null,
         ),
         for (final option in options)
-          PopupMenuItem(
+          menuAction(
+            option,
+            icon,
+            option,
+            selected: option == value,
             key: ValueKey('option-$key-$option'),
-            value: option,
-            child: Text(
-              option,
-              style: type(
-                14,
-                option == value ? bold : FontWeight.w500,
-                option == value ? teal : ink,
-              ),
-            ),
           ),
       ],
       child: _Pill(

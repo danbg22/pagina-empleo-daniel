@@ -185,6 +185,14 @@ class FirebaseAuthTest(unittest.TestCase):
         self.assertIn("/profiles/usuario1/views?pageSize=100&orderBy=viewedAt%20desc",
                       self.call.call_args.args[0])
 
+    def test_bookmark_updates_only_the_authenticated_profile(self):
+        self.call.side_effect = [self.config, self.lookup, PROFILE, {}]
+        self.provider.bookmark("sesion", JOB, True)
+        write, = self.call.call_args.args[1]["writes"]
+        self.assertTrue(write["transform"]["document"].endswith("/profiles/usuario1"))
+        operation, = write["transform"]["fieldTransforms"]
+        self.assertEqual(operation["appendMissingElements"]["values"], [{"stringValue": JOB}])
+
     def test_click_increments_one_document_with_server_time(self):
         self.call.side_effect = [self.config, self.lookup, PROFILE, {}]
         self.provider.record("sesion", JOB)

@@ -54,11 +54,11 @@ class FirestoreProfiles:
     def uid(self, email):
         return hmac.new(self.secret, b"camello:email:v1:" + email.encode(), hashlib.sha256).hexdigest()
 
-    def register(self, email, password, name, document):
+    def register(self, email, password, name, document, profession=""):
         email, name, digest = normalize(email, password, name, document, self.secret)
         uid = self.uid(email)
-        self.call('register', uid, email=email, name=name, digest=digest, verifier=hash_password(password))
-        return dict(uid=uid, idToken=uid, email=email, name=name)
+        self.call('register', uid, email=email, name=name, profession=profession, digest=digest, verifier=hash_password(password))
+        return dict(uid=uid, idToken=uid, email=email, name=name, profession=profession, saved=[])
 
     def login(self, email, password):
         email = _credentials(email, password)['email']
@@ -67,7 +67,11 @@ class FirestoreProfiles:
         valid = verify_password(password, stored.get('verifier') if stored else None)
         if not stored or not valid:
             raise FirebaseError(401, "Revisa tu correo y contraseña.")
-        return dict(uid=uid, idToken=uid, email=email, name=stored["name"])
+        return dict(uid=uid, idToken=uid, email=email, name=stored["name"],
+                    profession=stored.get("profession", ""), saved=stored.get("saved", []))
+
+    def bookmark(self, uid, job, save):
+        self.call("bookmark", uid, id=job, save=save)
 
     def history(self, id_token):
         return self.call('history', id_token)
@@ -115,7 +119,7 @@ class Sessions:
 
     def public(self, sid):
         profile = self.get(sid)
-        return dict(storage=self.mode, user={k: profile[k] for k in ("uid", "name", "email", "views")}
+        return dict(storage=self.mode, user={k: profile[k] for k in ("uid", "name", "email", "views", "profession", "saved") if k in profile}
                     if profile else None)
 
     def handle(self, sid, action, data):
@@ -126,13 +130,21 @@ class Sessions:
         if not self.pending.acquire(blocking=False):
             raise FirebaseError(429, "Inténtalo de nuevo en unos segundos.")
         try:
-            if action == "view":
+            if action in {"view", "bookmark"}:
                 profile = self.get(sid)
                 if not profile:
                     raise FirebaseError(401, "Tu sesión terminó. Vuelve a ingresar.")
                 job = data.get("id", "")
                 if not isinstance(job, str) or len(job) != 24 or any(c not in 'abcdef0123456789' for c in job):
                     raise FirebaseError(400, "Oferta no válida.")
+                if action == "bookmark":
+                    save = data.get("save")
+                    if type(save) is not bool or data.get("uid") != profile["uid"]:
+                        raise FirebaseError(400, "Revisa tu sesión y vuelve a intentar.")
+                    self.profiles.bookmark(profile["idToken"], job, save)
+                    with self.lock:
+                        profile["saved"] = [j for j in profile.get("saved", []) if j != job] + ([job] if save else [])
+                    return {}, None
                 self.profiles.record(profile["idToken"], job)
                 with self.lock:
                     history = [job] + [v for v in profile["views"] if v != job]
@@ -151,7 +163,12 @@ class Sessions:
             if action == "register":
                 if data.get("consent") is not True:
                     raise FirebaseError(400, "Lee y acepta el tratamiento de los datos del perfil.")
-                profile = self.profiles.register(*args, data.get('name'), data.get('document'))
+                profession = data.get('profession', '')
+                if not isinstance(profession, str) or len(profession) > 90:
+                    raise FirebaseError(400, "Revisa la profesión.")
+                profession = " ".join(profession.split())
+                profile = self.profiles.register(*args, data.get('name'), data.get('document'),
+                                                 *([profession] if profession else []))
                 profile["views"] = []
             else:
                 profile = self.profiles.login(*args)

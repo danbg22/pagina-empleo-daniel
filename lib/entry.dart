@@ -192,6 +192,7 @@ Widget wordmark() => Row(
 Widget catalogInfo(BuildContext context, SearchResults market) => IconButton(
   tooltip: 'Acerca del catálogo',
   onPressed: () => panel(context, Coverage(market)),
+  style: IconButton.styleFrom(backgroundColor: Colors.white10),
   icon: const Icon(Icons.info_outline_rounded, color: aqua, size: 23),
 );
 
@@ -251,7 +252,7 @@ class Landing extends StatelessWidget {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 510),
           child: Text(
-            'Camello reúne ofertas de toda Colombia. Busca por sector o ciudad, compara y guarda vacantes. Aquí no se publican ofertas directamente. Te postulas en el sitio original.',
+            'Camello reúne ofertas de toda Colombia. Busca por sector o ciudad, compara y guarda vacantes con tu perfil. Aquí no se publican ofertas directamente. Te postulas en el sitio original.',
             style: type(
               narrow ? 15 : 18,
               FontWeight.w500,
@@ -664,6 +665,7 @@ class Registration extends StatefulWidget {
 
 class _RegistrationState extends State<Registration> {
   final name = TextEditingController(),
+      profession = TextEditingController(),
       email = TextEditingController(),
       cc = TextEditingController(),
       password = TextEditingController();
@@ -671,7 +673,7 @@ class _RegistrationState extends State<Registration> {
   String error = '';
   @override
   void dispose() {
-    for (final c in [name, email, cc, password]) {
+    for (final c in [name, profession, email, cc, password]) {
       c.dispose();
     }
     super.dispose();
@@ -690,6 +692,7 @@ class _RegistrationState extends State<Registration> {
         if (widget.register) ...{
           'document': cc.text.trim(),
           'name': name.text.trim(),
+          'profession': profession.text.trim(),
           'consent': consent,
         },
       });
@@ -716,6 +719,7 @@ class _RegistrationState extends State<Registration> {
     padding: const EdgeInsets.only(bottom: 14),
     child: TextField(
       controller: c,
+      maxLength: c == profession ? 90 : null,
       keyboardType: kind,
       obscureText: secret && hidden,
       enableSuggestions: !secret,
@@ -813,7 +817,7 @@ class _RegistrationState extends State<Registration> {
                           gap,
                           Text(
                             create
-                                ? 'Es opcional. Sirve para separar tus ofertas guardadas y tu historial si varias personas usan este equipo.'
+                                ? 'Guarda ofertas en tu perfil. Si indicas tu profesión, la usaremos en «Ofertas para mí».'
                                 : 'Ingresa para continuar tu búsqueda.',
                             style: type(14, medium, muted),
                           ),
@@ -827,6 +831,12 @@ class _RegistrationState extends State<Registration> {
                           space,
                           if (create)
                             field('Nombre completo', name, TextInputType.name),
+                          if (create)
+                            field(
+                              'Profesión (opcional)',
+                              profession,
+                              TextInputType.text,
+                            ),
                           field(
                             'Correo electrónico',
                             email,

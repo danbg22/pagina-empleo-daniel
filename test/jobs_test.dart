@@ -55,6 +55,33 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final today = DateTime(2026, 9, 12);
 
+  test('recomienda por frecuencia, actualidad, ciudad y profesión', () {
+    final book = Notebook();
+    final jobs = [
+      Job(vacancy('a')),
+      Job(vacancy('b', {'title': 'Abogado'})),
+      Job(vacancy('c', {'location': 'Cali'})),
+      Job(vacancy('d', {'expires': '2001-01-01'})),
+    ];
+    book.remember('abogado', '');
+    book.remember('datos', 'Medellin');
+    expect(recommended(jobs, book.recent, '', today).map((j) => j.id), [
+      'a',
+      'c',
+      'b',
+    ]);
+    expect(recommended(jobs, book.recent, 'Abogado', today).first.id, 'b');
+    for (var i = 0; i < 12; i++) {
+      book.remember('datos', '');
+    }
+    expect(book.recent.length, 12);
+    expect(recommended(jobs, book.recent, '', today).map((j) => j.id), [
+      'a',
+      'c',
+    ]);
+    expect(recommended(jobs, [], '', today).length, 3);
+  });
+
   group('Búsquedas', () {
     late FakeJobApi api;
     late SearchResults state;
@@ -433,13 +460,13 @@ void main() {
       );
     });
 
-    test('pasa lo guardado sin perfil a una cuenta nueva', () {
+    test('sin perfil solo se transfieren el seguimiento y las vistas', () {
       final guest = Notebook()
         ..saveJob(job({}))
         ..track(job({}), 'Entrevista')
         ..views.add('1');
       final own = Notebook('ana')..merge(guest);
-      expect(own.saved.keys, ['1']);
+      expect(own.saved, isEmpty);
       expect(own.steps['1'], 'Entrevista');
       expect(own.views, {'1'});
     });
@@ -452,13 +479,13 @@ void main() {
       'guardados, búsqueda y estado se recuperan tras volver a abrir',
       () async {
         final job = Job(vacancy('1'));
-        final original = Notebook()
+        final original = Notebook("ana")
           ..saveJob(job)
           ..track(job, 'Postulado')
           ..track(job, 'Entrevista');
         original.searches.add({'query': 'Datos', 'city': 'Medellín'});
         expect(await original.store(), isTrue);
-        final notebook = Notebook();
+        final notebook = Notebook("ana");
         expect(await notebook.restore(), isTrue);
         expect(notebook.saved.keys, ['1']);
         expect(notebook.applied.keys, ['1']);

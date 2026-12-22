@@ -178,6 +178,18 @@ void main() {
     expect(find.text('Cerrar sesión'), findsOneWidget);
   });
 
+  testWidgets('Recomendaciones y menú de búsqueda', (tester) async {
+    await start(tester, 1280);
+    await tap(tester, find.byTooltip('Más opciones'));
+    expect(find.text('Opciones de búsqueda'), findsOneWidget);
+    await tap(tester, find.text('Todas'));
+    await tester.enterText(find.byKey(const ValueKey('career')), 'laboratorio');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Ofertas para mí'));
+    expect(find.textContaining('tus búsquedas más recientes'), findsOneWidget);
+    expect(find.byType(JobCard), findsNWidgets(2));
+  });
   testWidgets('Marca las ofertas abiertas y las añade al historial', (
     tester,
   ) async {
@@ -245,12 +257,14 @@ void main() {
     await tester.tapAt(const Offset(20, 380));
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('Guardar empleo'));
-    expect(find.text('Crear perfil'), findsOneWidget);
-    await tap(tester, find.text('Crear perfil'));
+    expect(find.text('Ingresa para guardar ofertas.'), findsOneWidget);
+    await tap(tester, find.text('Ingresar'));
+    await tap(tester, find.text('Crear una cuenta'));
+    expect(find.text('Profesión (opcional)'), findsOneWidget);
     expect(find.text('Crea tu perfil'), findsOneWidget);
     await tap(tester, find.text('Volver'));
     await tap(tester, find.text('Guardados'));
-    expect(find.byType(JobCard), findsOneWidget);
+    expect(find.byType(JobCard), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
   for (final width in [320.0, 390.0, 768.0, 920.0, 1065.0]) {

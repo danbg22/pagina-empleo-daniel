@@ -9,7 +9,17 @@ void notice(BuildContext context, String text, {SnackBarAction? action}) {
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(text),
+        width: MediaQuery.sizeOf(context).width.clamp(0, 396).toDouble() - 28,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        shape: const RoundedRectangleBorder(borderRadius: corners),
+        backgroundColor: night,
+        content: Row(
+          children: [
+            const Icon(Icons.info_outline_rounded, color: aqua, size: 19),
+            gap,
+            Expanded(child: Text(text, style: type(13, medium, white))),
+          ],
+        ),
         action: action,
         persist: false,
         duration: Duration(seconds: action == null ? 3 : 7),
@@ -69,12 +79,14 @@ class Details extends StatefulWidget {
     required this.book,
     required this.api,
     required this.onChange,
+    required this.toggle,
     required this.today,
   });
   final Job job;
   final Notebook book;
   final JobApi api;
   final VoidCallback onChange;
+  final Future<String> Function(Job) toggle;
   final DateTime today;
   @override
   State<Details> createState() => _DetailsState();
@@ -113,6 +125,13 @@ class _DetailsState extends State<Details> {
   }
 
   bool copied = false;
+  String feedback = '';
+  Future<void> toggle() async {
+    if (book.uid.isEmpty) Navigator.of(context).pop();
+    final message = await widget.toggle(j);
+    if (mounted) setState(() => feedback = message);
+  }
+
   void change(VoidCallback update) {
     setState(update);
     widget.onChange();
@@ -145,7 +164,7 @@ class _DetailsState extends State<Details> {
                     j,
                     widget.today,
                     book.saved.containsKey(j.id),
-                    () => change(() => book.saveJob(j)),
+                    toggle,
                   ),
                   space,
                   if (j.isPractice) ...[
@@ -154,6 +173,17 @@ class _DetailsState extends State<Details> {
                       child: Tag(Icons.school_rounded, j.field('practice')),
                     ),
                     space,
+                  ],
+                  if (feedback.isNotEmpty) ...[
+                    Semantics(
+                      liveRegion: true,
+                      child: Fact(
+                        Icons.bookmark_outline_rounded,
+                        feedback,
+                        highlight: true,
+                      ),
+                    ),
+                    gap,
                   ],
                   _Conditions(j),
                   line,
@@ -235,12 +265,24 @@ class _DetailsState extends State<Details> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final step in applicationSteps)
+                      for (final (i, step) in applicationSteps.indexed)
                         ChoiceChip(
+                          showCheckmark: false,
+                          avatar: Icon(
+                            [
+                              Icons.send_outlined,
+                              Icons.forum_outlined,
+                              Icons.description_outlined,
+                              Icons.handshake_outlined,
+                              Icons.task_alt_rounded,
+                            ][i],
+                            size: 16,
+                            color: teal,
+                          ),
                           label: Text(step),
                           selected: current == step,
                           selectedColor: mint,
-                          backgroundColor: white,
+                          backgroundColor: paper,
                           labelStyle: type(
                             12.5,
                             bold,
@@ -352,13 +394,7 @@ class _OfferHeader extends StatelessWidget {
                   spacing: 10,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    DecoratedBox(
-                      decoration: const BoxDecoration(
-                        color: white,
-                        borderRadius: smallCorners,
-                      ),
-                      child: PortalBadge(job.portal),
-                    ),
+                    PortalBadge(job.portal),
                     Text(
                       expired ? 'Vencida' : job.age(today),
                       style: type(
@@ -389,9 +425,17 @@ class _OfferHeader extends StatelessWidget {
           gap,
           Text(job.title, style: type(23, heavy, white).copyWith(height: 1.25)),
           gap,
-          Text(
-            job.hasCompany ? job.company : 'Empresa no informada',
-            style: type(15, bold, white),
+          Row(
+            children: [
+              const Icon(Icons.business_rounded, size: 17, color: aqua),
+              gap,
+              Expanded(
+                child: Text(
+                  job.hasCompany ? job.company : 'Empresa no informada',
+                  style: type(15, bold, white),
+                ),
+              ),
+            ],
           ),
           if (job.city.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -404,14 +448,30 @@ class _OfferHeader extends StatelessWidget {
             ),
           ],
           const Divider(height: 30, color: Colors.white24),
-          if (job.salaryMin != null || job.field('salaryLabel').isNotEmpty) ...[
-            Text(
-              job.salaryMin == null ? 'Remuneración' : 'Salario mensual · COP',
-              style: type(12, medium, dim),
-            ),
-            Text(job.salary, style: type(19, heavy, lime)),
-          ] else
-            Text(job.salary, style: type(14, medium, dim)),
+          Row(
+            children: [
+              const Icon(Icons.payments_outlined, color: aqua, size: 21),
+              gap,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (job.salaryMin != null ||
+                        job.field('salaryLabel').isNotEmpty) ...[
+                      Text(
+                        job.salaryMin == null
+                            ? 'Remuneración'
+                            : 'Salario mensual · COP',
+                        style: type(12, medium, dim),
+                      ),
+                      Text(job.salary, style: type(19, heavy, lime)),
+                    ] else
+                      Text(job.salary, style: type(14, medium, dim)),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -426,7 +486,7 @@ class _Conditions extends StatelessWidget {
   Widget build(BuildContext context) {
     final fields = [
       (Icons.laptop_mac_rounded, 'Modalidad', job.field('mode')),
-      (Icons.schedule_rounded, 'Contrato o jornada', job.field('contract')),
+      (Icons.description_outlined, 'Contrato o jornada', job.field('contract')),
       (Icons.work_outline_rounded, 'Experiencia', job.experienceLabel),
       (Icons.school_outlined, 'Estudios', job.field('education')),
       (Icons.category_outlined, 'Área', job.field('category')),
@@ -457,15 +517,7 @@ class _Conditions extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: const BoxDecoration(
-                          color: mint,
-                          borderRadius: smallCorners,
-                        ),
-                        child: Icon(icon, size: 18, color: teal),
-                      ),
+                      roundGlyph(icon),
                       gap,
                       Expanded(
                         child: Column(
@@ -510,6 +562,13 @@ class Coverage extends StatelessWidget {
             'El catálogo busca novedades cada ${results.refreshSeconds ~/ 60} minutos. Algunos portales se consultan con menos frecuencia. La cobertura depende de los datos disponibles y puede haber ofertas que aún no aparezcan aquí.',
             style: type(14, medium, muted).copyWith(height: 1.6),
           ),
+          space,
+          line,
+          space,
+          Text(
+            'Camello es un centro de información. No interviene en la contratación ni establece una relación laboral. Cada anunciante responde por el contenido y las condiciones de su oferta.',
+            style: type(12, medium, muted),
+          ),
         ],
       ),
     ),
@@ -527,7 +586,7 @@ class Comparison extends StatelessWidget {
       'Empleo': (j) => j.title,
       'Empresa': (j) => j.company,
       'Ubicación': (j) => j.city,
-      'Salario COP': (j) => j.salary,
+      'Salario': (j) => j.salary,
       'Modalidad': (j) => j.field('mode'),
       'Contrato o jornada': (j) => j.field('contract'),
       'Experiencia': (j) => j.field('experience'),
@@ -554,28 +613,53 @@ class Comparison extends StatelessWidget {
                       horizontalInside: BorderSide(color: border),
                     ),
                     children: [
-                      for (final entry in rows.entries)
+                      for (final (index, entry) in rows.entries.indexed)
                         TableRow(
                           children: [
                             Padding(
                               padding: const EdgeInsets.all(10),
-                              child: Text(
-                                entry.key,
-                                style: type(13, bold, muted),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    [
+                                      Icons.badge_outlined,
+                                      Icons.business_rounded,
+                                      Icons.location_on_outlined,
+                                      Icons.payments_outlined,
+                                      Icons.laptop_mac_rounded,
+                                      Icons.description_outlined,
+                                      Icons.work_outline_rounded,
+                                      Icons.school_outlined,
+                                      Icons.event_available_rounded,
+                                      Icons.language_rounded,
+                                    ][index],
+                                    size: 17,
+                                    color: teal,
+                                  ),
+                                  gap,
+                                  Expanded(
+                                    child: Text(
+                                      entry.key,
+                                      style: type(13, bold, muted),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             for (final j in jobs)
                               Padding(
                                 padding: const EdgeInsets.all(10),
-                                child: Text(
-                                  entry.value(j).isEmpty
-                                      ? 'Sin informar'
-                                      : entry.value(j),
-                                  style: type(
-                                    14,
-                                    entry.key == 'Empleo' ? bold : medium,
-                                  ),
-                                ),
+                                child: entry.key == 'Portal'
+                                    ? PortalBadge(j.portal)
+                                    : Text(
+                                        entry.value(j).isEmpty
+                                            ? 'Sin informar'
+                                            : entry.value(j),
+                                        style: type(
+                                          14,
+                                          entry.key == 'Empleo' ? bold : medium,
+                                        ),
+                                      ),
                               ),
                           ],
                         ),
@@ -583,12 +667,19 @@ class Comparison extends StatelessWidget {
                         children: [
                           const SizedBox.shrink(),
                           for (final j in jobs)
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                onOpen(j);
-                              },
-                              child: const Text('Ver oferta'),
+                            Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: FilledButton.icon(
+                                icon: const Icon(
+                                  Icons.north_east_rounded,
+                                  size: 16,
+                                ),
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  onOpen(j);
+                                },
+                                label: const Text('Ver oferta'),
+                              ),
                             ),
                         ],
                       ),

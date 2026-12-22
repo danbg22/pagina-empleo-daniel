@@ -67,6 +67,34 @@ class SessionHttpTest(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_local_bookmark_survives_logout_and_can_be_removed(self):
+        with TemporaryDirectory() as directory:
+            database = profiles.LocalProfiles(Path(directory) / "qa.sqlite3", os.urandom(32))
+            self.http.sessions = profiles.Sessions(database, "Local")
+            data, cookie = self.request("register", REGISTER | {"profession": "  Analista de datos  "})
+            self.assertEqual(data["user"]["profession"], "Analista de datos")
+            bookmark = {"uid": data["user"]["uid"], "id": JOB, "save": True}
+            self.request("bookmark", bookmark, cookie=cookie)
+            self.request("logout", {}, cookie=cookie)
+            self.request("bookmark", bookmark, cookie=cookie, expected=401)
+            data, cookie = self.request("login", LOGIN)
+            self.assertEqual(data["user"]["saved"], [JOB])
+            self.assertEqual(data["user"]["profession"], "Analista de datos")
+            self.request("bookmark", bookmark | {"save": False}, cookie=cookie)
+            self.assertEqual(self.request("session", cookie=cookie)[0]["user"]["saved"], [])
+
+    def test_bookmarks_require_matching_session(self):
+        data = {"id": JOB, "uid": "usuario1", "save": True}
+        self.request("bookmark", data, expected=401)
+        _, cookie = self.request("register", REGISTER | {"profession": "Analista de datos"})
+        self.request("bookmark", data | {"uid": "otro"}, cookie=cookie, expected=400)
+        self.request("bookmark", data | {"save": 1}, cookie=cookie, expected=400)
+        self.request("bookmark", data, cookie=cookie)
+        self.store.bookmark.assert_called_once_with("token-privado", JOB, True)
+        self.assertEqual(self.request("session", cookie=cookie)[0]["user"]["saved"], [JOB])
+        self.request("bookmark", data | {"save": False}, cookie=cookie)
+        self.assertEqual(self.request("session", cookie=cookie)[0]["user"]["saved"], [])
+
     def test_registration_requires_explicit_consent(self):
         for consent in (None, False, 1, "true"):
             with self.subTest(consent=consent):

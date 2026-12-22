@@ -224,7 +224,21 @@ class FirebaseAuth:
         if (not name or fields.get("uid", {}).get("stringValue") != uid
                 or fields.get("email", {}).get("stringValue") != email):
             raise FirebaseError(403, "El perfil está incompleto. Vuelve a registrarte con los mismos datos.")
-        return {"uid": uid, "email": email, "name": name}
+        result = {"uid": uid, "email": email, "name": name}
+        if "profession" in fields:
+            result["profession"] = fields["profession"].get("stringValue", "")
+        if "saved" in fields:
+            result["saved"] = [v["stringValue"] for v in fields["saved"].get("arrayValue", {}).get("values", [])
+                               if _JOB.fullmatch(v.get("stringValue", ""))]
+        return result
+
+    def bookmark(self, id_token, job, save):
+        uid = self._profile(id_token)["uid"]
+        operation = "appendMissingElements" if save else "removeAllFromArray"
+        self._firestore(":commit", {"writes": [{"transform": {
+            "document": f"{self._root}/profiles/{uid}",
+            "fieldTransforms": [{"fieldPath": "saved", operation: {"values": [{"stringValue": job}]}}],
+        }, "currentDocument": {"exists": True}}]})
 
     def _session(self, data):
         token = data.get("idToken") or data.get("id_token")
@@ -235,7 +249,7 @@ class FirebaseAuth:
         return {**self._profile(token), "idToken": token, "refreshToken": refresh,
                 "expiresIn": int(lifetime)}
 
-    def register(self, email, password, name, document):
+    def register(self, email, password, name, document, profession=""):
         data = _credentials(email, password, registering=True)
         name = " ".join(name.split()) if isinstance(name, str) else ""
         if (not 2 <= len(name) <= 100 or sum(c.isalpha() for c in name) < 2
@@ -268,7 +282,7 @@ class FirebaseAuth:
             raise FirebaseError(401, _SESSION)
         writes = [
             {"update": {"name": f"{self._root}/profiles/{uid}",
-                        "fields": _fields(uid=uid, email=confirmed, name=name)},
+                        "fields": _fields(uid=uid, email=confirmed, name=name, **({"profession": profession} if profession else {}))},
              "currentDocument": {"exists": False}},
             {"update": {"name": self._root + reservation, "fields": _fields(uid=uid)},
              "currentDocument": {"exists": False}},
