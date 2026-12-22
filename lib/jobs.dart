@@ -41,7 +41,9 @@ const experienceGroups = [
 /// Áreas simples. Se deducen del cargo y, si no basta, del sector publicado.
 /// El orden importa: gana la primera coincidencia.
 final areas = <String, RegExp>{
-  'Legal': RegExp(r'\b(derecho|abogad|juridic|legal|judica|attorney|paralegal|lawyer)'),
+  'Legal': RegExp(
+    r'\b(derecho|abogad|juridic|legal|judica|attorney|paralegal|lawyer)',
+  ),
   'Talento humano y SST': RegExp(
     r'\b(talento humano|recursos humanos|gestion humana|seleccion de|nomina|sst|hseq?|seguridad y salud|psicolog|recruit|human resources|talent acquisition|payroll)',
   ),
@@ -146,9 +148,7 @@ bool allowedJobUrl(String url) {
             r'^/(?:nubank|addi|sugarai|sokin|pebl|elevenlabs|whop|simetrik)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
           ).hasMatch(uri.path)) &&
       (uri.host != 'himalayas.app' ||
-          (RegExp(
-                r'^/companies/[\w.%-]+/jobs/[\w.%-]+$',
-              ).hasMatch(uri.path) &&
+          (RegExp(r'^/companies/[\w.%-]+/jobs/[\w.%-]+$').hasMatch(uri.path) &&
               uri.query == 'utm_source=api')) &&
       (uri.host != 'jobicy.com' ||
           RegExp(r'^/jobs/[0-9]+-[\w%-]+$').hasMatch(uri.path)) &&
@@ -354,6 +354,7 @@ class SearchResults extends ChangeNotifier {
   String query = '', city = '';
   String? error, warning;
   bool busy = false, more = false, practices = false;
+
   /// Hay un barrido largo en marcha: seguirán llegando ofertas.
   bool get growing => sources.any((e) => e['status'] == 'updating');
   int _request = 0, page = 1;

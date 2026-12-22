@@ -723,7 +723,8 @@ class _HomeState extends State<Home> {
             count == 0 && (results.busy || results.loading)
                 ? 'Buscando ofertas…'
                 : countLabel(count),
-            style: type(narrow ? 21 : 24, heavy)),
+            style: type(narrow ? 21 : 24, heavy),
+          ),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
