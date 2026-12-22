@@ -19,6 +19,7 @@ _SMART = (
     "SGS", "AECOM2", "Sutherland", "RedBull", "Evolution", "BoschGroup",
     "Accor", "AccorHotel", "Genfar", "AbbVie", "DrReddysLaboratoriesLimited",
     "AlpadiaLanguageSchoolsSA", "Coface",
+    "Veolia", "NielsenIQ", "Experian", "Endava", "Eurofins",
 )
 _GREENHOUSE = {"cobre": "Cobre", "clara": "Clara", "sezzle": "Sezzle"}
 _LEVER = {"immiland-canada-inc": "Immiland Canada", "caseware": "Caseware", "aleph": "Aleph"}

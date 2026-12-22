@@ -8,10 +8,12 @@ import unicodedata
 from collections import Counter, OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from threading import BoundedSemaphore, Lock, Thread
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
+from .practices import KINDS, classify
 from .providers import colombia, corporate, partner, portales
 
 SOURCES = {**colombia.SOURCES, **portales.SOURCES, **corporate.SOURCES, **partner.configured_sources()}
@@ -83,8 +85,17 @@ def _window():
     return (date.fromisoformat(end) - timedelta(days=6)).isoformat(), end, time.time()
 
 
+@lru_cache(maxsize=4)
+def _practice_start(end):
+    # Las empresas publican sus prácticas con semanas de anticipación. Se
+    # conservan hasta 60 días mientras sigan en la cartelera y no hayan vencido.
+    return (date.fromisoformat(end) - timedelta(days=59)).isoformat()
+
+
 def _current(item, window):
     start, end, now = window
+    if item.get("practice"):
+        start = _practice_start(end)
     published = item.get("published", "")
     return ((start <= published <= end or (item.get("activeListing") is True and published <= end))
             and item.get("expires", end) >= end
@@ -167,6 +178,10 @@ def prepare(source, rows):
             continue
         item = {}
         try:
+            practice = row.get("practice") or classify(
+                row["title"], declared=row.get("contract") == "Prácticas")
+            if practice in KINDS:
+                item["practice"] = practice
             if source in corporate.SOURCES:
                 item["activeListing"] = True
             if source in corporate.UNDATED_SOURCES and row.get("published") is None:
@@ -194,6 +209,8 @@ def prepare(source, rows):
             "company", "location", "publisher", "mode", "contract", "experience",
             "category", "currency", "education", "salaryLabel",
         ) if isinstance(row.get(k), str) and row[k].strip()})
+        if item.get("practice") and item.get("contract") in (None, "Prácticas"):
+            item["contract"] = item["practice"]
         item["description"] = description[:6000]
         item.update({key: row[key] for key in ("salaryMin", "salaryMax") if key in row})
         item["title"] = title
@@ -365,7 +382,7 @@ class Catalog:
                 time.sleep(self.REFRESH_SECONDS)
         Thread(target=loop, daemon=True).start()
 
-    def search(self, query="", city="", page=1):
+    def search(self, query="", city="", page=1, practices=False):
         if type(page) is not int or not 1 <= page <= 20:
             raise ValueError("Página inválida")
         extra = []
@@ -377,14 +394,15 @@ class Catalog:
         more = True
 
         def read_page():
-            rows = colombia.search(fetch, query, city, page)
+            find = colombia.search_practices if practices else colombia.search
+            rows = find(fetch, query, city, page)
             # No seguir ofreciendo páginas si ya no hay publicaciones recientes.
             return prepare(colombia.SOURCE, rows)
 
         if query or city or page > 1:
             with self.lock:
                 generation = self.generation[colombia.SOURCE]
-            key = ("search", generation, today(), query.casefold(), city.casefold(), page)
+            key = ("search", generation, today(), query.casefold(), city.casefold(), page, practices)
             try:
                 extra = self.cache.load(key, read_page)
                 more = bool(extra)
@@ -409,6 +427,8 @@ class Catalog:
             publishers = dict(Counter(item["publisher"] for item in items))
             sources.append(dict(name=name, count=len(items), updated=timestamp,
                                 status=status, publishers=publishers))
+        if practices:
+            rows = [item for item in rows if item.get("practice")]
         jobs = combine(rows, query, city, {x["id"] for x in extra}, window=window)
         return dict(jobs=jobs, sources=sources, warning=warning,
                     refreshSeconds=self.REFRESH_SECONDS,

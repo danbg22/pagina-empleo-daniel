@@ -22,6 +22,8 @@ import ssl
 import unicodedata
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+from ..practices import classify
+
 SOURCE = "Servicio Público de Empleo"
 HOSTS = {"www.buscadordeempleo.gov.co"}
 _ENDPOINT = "https://www.buscadordeempleo.gov.co/backbue/v1/vacantes/resultados?"
@@ -67,14 +69,23 @@ def tls_context() -> ssl.SSLContext:
     return context
 
 
+def _repair(match) -> str:
+    # Los bytes sin letra en cp1252 (la segunda mitad de «Á» o «Í») llegan como
+    # caracteres de control. latin-1 los conserva.
+    try:
+        return b"".join(
+            char.encode("latin-1" if "\x80" <= char <= "\x9f" else "cp1252") for char in match[0]
+        ).decode("utf-8")
+    except UnicodeError:
+        return match[0]
+
+
 def _text(value) -> str:
     if not isinstance(value, str):
         return ""
     if any(marker in value for marker in ("Ã", "â€", "Â", "ðŸ")):
-        try:
-            value = value.encode("cp1252").decode("utf-8")
-        except UnicodeError:
-            pass
+        # Corregir tramo por tramo: un mismo título puede traer texto bueno y dañado.
+        value = re.sub(r"[^\x00-\x7f]+", _repair, value)
     return " ".join(value.split())
 
 
@@ -182,7 +193,7 @@ def _experience(months) -> str:
 
 
 def _job(row: dict, today: date) -> dict | None:
-    title = re.sub(r"^(PL-|\$hNo Codigo vacante\$)\s*", "", _text(row.get("TITULO_VACANTE")))
+    title = re.sub(r"^(PL\s*[-–—]|\$hNo Codigo vacante\$)\s*", "", _text(row.get("TITULO_VACANTE")))
     code = _text(row.get("CODIGO_VACANTE"))
     places = row.get("CANTIDAD_VACANTES")
     if type(places) is not int or places <= 0 or not re.fullmatch(r"[1-9][0-9]{0,17}(?:-[1-9][0-9]{0,17})?", code):
@@ -242,6 +253,11 @@ def _job(row: dict, today: date) -> dict | None:
         "contract": {"Término indefinido": "Indefinido", "Otra": ""}.get(contract, contract),
         "experience": _experience(row.get("MESES_EXPERIENCIA_CARGO")),
     }
+    # El indicador PLAZA_PRACTICA solo lo diligencian algunos prestadores.
+    practice = classify(title, declared=row.get("PLAZA_PRACTICA") == 1,
+                        text=description if row.get("MESES_EXPERIENCIA_CARGO") == 0 else "")
+    if practice:
+        job["practice"] = practice
     if row.get("TELETRABAJO") == 1:
         job["mode"] = "Remoto"
     salary = _text(row.get("RANGO_SALARIAL"))
@@ -283,19 +299,51 @@ def search(fetch, query: str, city: str = "", page: int = 1) -> list[dict]:
     return _page(fetch, page, **filters)
 
 
+def search_practices(fetch, query: str = "", city: str = "", page: int = 1) -> list[dict]:
+    """Plazas de práctica declaradas y ofertas que las mencionan en el texto."""
+    query = _fold(_text(query)[:80])
+    city = _text(city).upper()[:80]
+    place = {"MUNICIPIO": _CITIES.get(_fold(city), city)} if city and city != "COLOMBIA" else {}
+    term = f"practicante {query}" if query else "contrato de aprendizaje"
+    rows, errors = {}, []
+    for filters in ({"PLAZA_PRACTICA": 1, **({"BUSQUEDA": query} if query else {})}, {"BUSQUEDA": term}):
+        try:
+            for job in _page(fetch, page, **filters, **place):
+                if job.get("practice"):
+                    rows.setdefault(job["url"], job)
+        except (OSError, HTTPException, ValueError, RecursionError) as exc:
+            errors.append(exc)
+    if len(errors) == 2:
+        raise errors[0]
+    return list(rows.values())
+
+
+# Barrido periódico de prácticas. Computrabajo y las cajas de compensación no
+# usan el indicador oficial, por eso se consultan también por palabras.
+_PRACTICE_SWEEP = {
+    "Plazas de práctica": ({"PLAZA_PRACTICA": 1}, 6),
+    "Contrato de aprendizaje": ({"BUSQUEDA": "contrato de aprendizaje"}, 3),
+    "Etapa productiva": ({"BUSQUEDA": "etapa productiva"}, 2),
+    "Practicante": ({"BUSQUEDA": "practicante"}, 3),
+    "Pasante": ({"BUSQUEDA": "pasante"}, 1),
+}
+
+
 def _featured(fetch) -> list[dict]:
     # Recorrer varias páginas por prestador evita que un solo portal domine
     # el catálogo. Mantener dos consultas simultáneas como máximo.
     def collect(name):
         rows = {}
-        filters = {"NOMBRE_PRESTADOR": name} if name else {}
-        for page in range(1, 5):
+        practices = name in _PRACTICE_SWEEP
+        filters, last = _PRACTICE_SWEEP.get(name) or ({"NOMBRE_PRESTADOR": name} if name else {}, 4)
+        for page in range(1, last + 1):
             try:
                 batch = _page(fetch, page, **filters)
             except (OSError, HTTPException, ValueError, RecursionError):
                 return list(rows.values()), False
-            fresh = {job["url"]: job for job in batch if job["url"] not in rows}
-            if not fresh:
+            fresh = {job["url"]: job for job in batch if job["url"] not in rows
+                     and (job.get("practice") or not practices)}
+            if not batch or (not fresh and not practices):
                 break
             rows.update(fresh)
         return list(rows.values()), True
@@ -304,7 +352,7 @@ def _featured(fetch) -> list[dict]:
     with ThreadPoolExecutor(max_workers=2) as pool:
         tasks = {
             name: pool.submit(collect, name)
-            for name in ("", *_PROVIDERS)
+            for name in ("", *_PROVIDERS, *_PRACTICE_SWEEP)
         }
         for name, task in tasks.items():
             rows, complete = task.result()

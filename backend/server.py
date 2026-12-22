@@ -17,8 +17,8 @@ WEB = Path(__file__).resolve().parent.parent / "build" / "web"
 
 
 def parameters(url):
-    values = parse_qs(url, max_num_fields=3, errors="strict", keep_blank_values=True)
-    if set(values) - {"q", "city", "page"} or any(len(v) != 1 for v in values.values()):
+    values = parse_qs(url, max_num_fields=4, errors="strict", keep_blank_values=True)
+    if set(values) - {"q", "city", "page", "practices"} or any(len(v) != 1 for v in values.values()):
         raise ValueError()
     args = tuple(" ".join(values.get(k, [""])[0].split()) for k in ("q", "city"))
     if any(len(v) > limit or re.search(r"[^\w .,#&+()/'áéíóúñü-]", v)
@@ -27,7 +27,10 @@ def parameters(url):
     page = int(values.get("page", ["1"])[0])
     if not 1 <= page <= 20:
         raise ValueError()
-    return *args, page
+    practices = values.get("practices", ["0"])[0]
+    if practices not in ("0", "1"):
+        raise ValueError()
+    return (*args, page, True) if practices == "1" else (*args, page)
 
 
 class Handler(BaseHTTPRequestHandler):
