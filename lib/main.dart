@@ -717,6 +717,51 @@ class _HomeState extends State<Home> {
     ),
   );
 
+  /// Dos columnas del mismo alto en pantallas anchas y una en las demás.
+  Widget cards(List<Job> items) {
+    final columns = tab == 0 && MediaQuery.sizeOf(context).width >= 1160
+        ? 2
+        : 1;
+    return Column(
+      children: [
+        for (var i = 0; i < items.length; i += columns)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: columns == 1
+                ? SizedBox(width: double.infinity, child: card(items[i]))
+                : IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: card(items[i])),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: i + 1 < items.length
+                              ? card(items[i + 1])
+                              : const SizedBox(),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+      ],
+    );
+  }
+
+  Widget card(Job job) => JobCard(
+    job: job,
+    saved: book.saved.containsKey(job.id),
+    step: book.steps[job.id] ?? (seen.contains(job.id) ? 'Vista' : null),
+    today: results.today,
+    toggle: () {
+      book.saveJob(job);
+      persist();
+    },
+    onOpen: () => showDetails(job),
+    compare: () => compare(job),
+    selected: comparison.containsKey(job.id),
+  );
+
   Widget offers(List<Job> items) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -745,25 +790,7 @@ class _HomeState extends State<Home> {
           today: results.today,
         )
       else
-        for (final job in items.take(limit))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: JobCard(
-              job: job,
-              saved: book.saved.containsKey(job.id),
-              step:
-                  book.steps[job.id] ??
-                  (seen.contains(job.id) ? 'Vista' : null),
-              today: results.today,
-              toggle: () {
-                book.saveJob(job);
-                persist();
-              },
-              onOpen: () => showDetails(job),
-              compare: () => compare(job),
-              selected: comparison.containsKey(job.id),
-            ),
-          ),
+        cards(items.take(limit).toList()),
       if ((!stack || tab != 0) && items.length > limit)
         Center(
           child: OutlinedButton(

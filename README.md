@@ -38,6 +38,12 @@ Abre `http://127.0.0.1:8090/` desde el navegador del entorno. Las consultas real
 
 Este entorno sirve para desarrollar y probar Camello. Para mantener un catálogo disponible permanentemente en internet se requiere alojar la aplicación como servicio.
 
+## Prácticas y contratos de aprendizaje
+
+El filtro **Prácticas** reúne las plazas que el Servicio Público de Empleo declara como práctica (`PLAZA_PRACTICA`) y las que se reconocen por su título o descripción (`backend/practices.py`). El barrido periódico consulta además «contrato de aprendizaje», «etapa productiva», «practicante» y «pasante». Con el filtro activo, `/api/jobs?practices=1` busca prácticas por cargo y ciudad. Estas ofertas se conservan hasta 60 días desde su publicación mientras sigan vigentes en la fuente. Las demás conservan la ventana de siete días.
+
+El perfil es opcional. Sin perfil, los guardados, el historial y las búsquedas quedan en el navegador. Al crear uno, se copian a la cuenta.
+
 ## Catálogo de empleo
 
 El backend incorpora hasta cuatro páginas nacionales y cuatro de cada prestador seleccionado (Computrabajo, Magneto y elempleo.com) mediante el Servicio Público de Empleo. También consulta carteleras de SmartRecruiters, Greenhouse y Lever. El ciclo se repite cada cinco minutos tras completar la consulta anterior. El navegador consulta el catálogo cada 30 segundos mientras se visualiza la primera página.

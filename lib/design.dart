@@ -75,57 +75,6 @@ ThemeData camelloTheme() {
   );
 }
 
-class Brand extends StatelessWidget {
-  const Brand({super.key});
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      CustomPaint(size: const Size.square(38), painter: _Mark()),
-      gap,
-      Text('Camello', style: type(25, heavy).copyWith(letterSpacing: -1.25)),
-    ],
-  );
-}
-
-class _Mark extends CustomPainter {
-  @override
-  void paint(Canvas c, Size s) {
-    c.scale(s.width / 40);
-    c.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(0, 0, 40, 40),
-        const Radius.circular(12),
-      ),
-      Paint()..color = teal,
-    );
-    c.drawPath(
-      Path()
-        ..moveTo(7, 28)
-        ..lineTo(14, 15)
-        ..quadraticBezierTo(16, 12, 18, 15)
-        ..lineTo(24, 26)
-        ..moveTo(20, 20)
-        ..lineTo(23, 15)
-        ..quadraticBezierTo(25, 12, 27, 15)
-        ..lineTo(34, 28),
-      Paint()
-        ..color = white
-        ..strokeWidth = 4.5
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke,
-    );
-    c.drawCircle(
-      const Offset(30, 8),
-      3,
-      Paint()..color = const Color(0xffffd15a),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Mark old) => false;
-}
-
 class Surface extends StatelessWidget {
   const Surface({
     super.key,
