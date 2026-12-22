@@ -21,7 +21,15 @@ _SMART = (
     "AlpadiaLanguageSchoolsSA", "Coface",
     "Veolia", "NielsenIQ", "Experian", "Endava", "Eurofins",
 )
-_GREENHOUSE = {"cobre": "Cobre", "clara": "Clara", "sezzle": "Sezzle"}
+_GREENHOUSE = {
+    "cobre": "Cobre", "clara": "Clara", "sezzle": "Sezzle", "twilio": "Twilio", "cloudbeds": "Cloudbeds",
+    "wizeline": "Wizeline", "airbnb": "Airbnb", "datadog": "Datadog", "hubspotjobs": "HubSpot",
+    "five9": "Five9", "cookunity": "CookUnity", "freshprints": "Fresh Prints", "verkada": "Verkada",
+    "netskope": "Netskope", "alarmcom": "Alarm.com", "vtex": "VTEX",
+}
+# Estas carteleras son globales y pesadas. Se consultan sin las descripciones.
+_LIGHT = {"twilio", "cloudbeds", "wizeline", "airbnb", "datadog", "hubspotjobs", "five9", "cookunity",
+          "verkada", "netskope", "alarmcom", "vtex"}
 _LEVER = {"immiland-canada-inc": "Immiland Canada", "caseware": "Caseware", "aleph": "Aleph"}
 _SMART_BASE = "https://api.smartrecruiters.com/v1/companies"
 _SMART_LINK = re.compile(r"https://jobs\.smartrecruiters\.com/([A-Za-z0-9]+)/([0-9]{1,20})")
@@ -207,11 +215,14 @@ def smart_detail(fetch, url):
 
 
 def _greenhouse_city(location):
-    for place in location.split(";"):
+    places = sorted(location.split(";"), key=lambda place: "latin" in place.casefold() or "latam" in place.casefold())
+    for place in places:
         if re.search(r"\bbogot[aá]\b", place, re.I):
             return "Bogotá"
         if re.search(r"\bmedell[ií]n\b", place, re.I):
             return "Medellín"
+        if re.search(r"\b(?:latam|latin america|latinoam[eé]rica)\b", place, re.I):
+            return "Remoto · Latinoamérica"
         if re.search(r"\bcolombia\b", place, re.I):
             city = place.split("/")[0].split(",")[0].strip()
             if re.search(r"\b(remote|remoto|hybrid|híbrido)\b", city, re.I):
@@ -222,7 +233,7 @@ def _greenhouse_city(location):
 
 def _greenhouse(fetch, board):
     # https://docs.greenhouse.io/job-board.html
-    url = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true"
+    url = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs" + ("" if board in _LIGHT else "?content=true")
     for item in _items(_object(json.loads(fetch(url))).get("jobs")):
         location = _text(_object(item.get("location")).get("name"))
         city = _greenhouse_city(location)
@@ -234,7 +245,8 @@ def _greenhouse(fetch, board):
         job = {
             "title": title, "company": _GREENHOUSE[board], "location": city,
             "url": f"https://job-boards.greenhouse.io/{board}/jobs/{number}",
-            "description": _plain(html.unescape(_text(item.get("content"))[:100000])),
+            "description": _plain(html.unescape(_text(item.get("content"))[:100000]))
+                           or f"Consulta las funciones y los requisitos en la cartelera de {_GREENHOUSE[board]}.",
             "published": _text(item.get("first_published")),
             "expires": _text(item.get("application_deadline")),
         }

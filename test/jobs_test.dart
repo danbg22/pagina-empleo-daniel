@@ -317,6 +317,36 @@ void main() {
     });
   });
 
+  test('empresas del exterior y enlaces de portales remotos', () {
+    final job = Job(vacancy('1', {'origin': 'Internacional'}));
+    final filters = Filters()..toggle('abroad', abroadFilter);
+    expect(filters.matches(job, today), isTrue);
+    expect(filters.matches(Job(vacancy('2')), today), isFalse);
+    const page = 'https://himalayas.app/companies/acme/jobs/analyst';
+    expect(allowedJobUrl('$page?utm_source=api'), isTrue);
+    expect(allowedJobUrl(page), isFalse);
+    expect(allowedJobUrl('https://jobicy.com/jobs/12-analyst'), isTrue);
+    expect(allowedJobUrl('https://jobicy.com/otra'), isFalse);
+  });
+
+  test('no recarga el catálogo si el servidor no tiene cambios', () async {
+    final api = FakeJobApi();
+    final state = SearchResults(api);
+    addTearDown(state.dispose);
+    final first = state.search('', '');
+    api.responses.last.complete({
+      ...result(['1']),
+      'version': '2026-09-12-3',
+    });
+    await first;
+    final poll = state.search('', '', poll: true);
+    expect(api.requests.last['known'], '2026-09-12-3');
+    api.responses.last.complete({'unchanged': true});
+    await poll;
+    expect(state.jobs.single.id, '1');
+    expect(state.busy, isFalse);
+  });
+
   group('Prácticas, áreas y experiencia', () {
     Job job(Json changes) => Job(vacancy('1', changes));
 

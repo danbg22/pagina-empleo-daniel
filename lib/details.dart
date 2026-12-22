@@ -85,11 +85,21 @@ class _DetailsState extends State<Details> {
   Job get j => widget.job;
   Notebook get book => widget.book;
   late final Future<Json>? info =
-      j.field('source') == 'SmartRecruiters' && !j.expired(widget.today)
+      (j.field('source') == 'SmartRecruiters' ||
+              j.field('description').isEmpty) &&
+          !j.expired(widget.today)
       ? loadDetails()
       : null;
   Future<Json> loadDetails() async {
     final info = await widget.api.get('/api/detail/${j.id}');
+    if (j.field('source') != 'SmartRecruiters' && mounted) {
+      // La lista viaja sin estos textos. Conservarlos por si se guarda la oferta.
+      setState(() {
+        for (final k in ['description', 'evidence']) {
+          if (info[k] is String) j.data[k] = info[k];
+        }
+      });
+    }
     if (info.containsKey('salaryMin') && mounted) {
       change(() {
         for (final job in [j, book.saved[j.id], book.applied[j.id]]) {
@@ -125,6 +135,7 @@ class _DetailsState extends State<Details> {
       'Experiencia': j.experienceLabel,
       'Estudios': j.field('education'),
       'Área': j.field('category'),
+      'Origen de la empresa': j.field('origin'),
       'Publicación': j.published == null ? '' : dateLabel(j.published!),
       'Fecha de cierre': j.expires == null ? '' : dateLabel(j.expires!),
     };
@@ -409,6 +420,7 @@ class Coverage extends StatelessWidget {
         'ok': 'Disponible',
         'loading': 'Consultando…',
         'stale': 'Usando copia anterior',
+        'updating': 'Recorriendo el país…',
       };
       return Padding(
         padding: const EdgeInsets.all(22),
@@ -423,7 +435,7 @@ class Coverage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Vacantes de los últimos 7 días, prácticas y contratos de aprendizaje de los últimos 60 y convocatorias activas de Colombia. El catálogo se actualiza cada ${results.refreshSeconds ~/ 60} minutos e incluye páginas oficiales de empresas privadas, además de los portales de empleo.',
+                      'Vacantes de los últimos 30 días, prácticas de los últimos 60 y convocatorias abiertas en carteleras de empresas. El catálogo se actualiza cada ${results.refreshSeconds ~/ 60} minutos e incluye páginas oficiales de empresas privadas, además de los portales de empleo.',
                       style: type(14, medium, muted),
                     ),
                     space,
@@ -457,7 +469,7 @@ class Coverage extends StatelessWidget {
                       space,
                     ],
                     Text(
-                      'Computrabajo, Magneto y elempleo.com se recopilan desde el Servicio Público de Empleo. ${results.sources.any((s) => s['name'] == 'LinkedIn') ? 'LinkedIn se consulta mediante una exportación autorizada.' : 'LinkedIn todavía requiere una integración de datos autorizada.'}',
+                      'Computrabajo, Magneto y elempleo.com se recopilan desde el Servicio Público de Empleo. ${results.sources.any((s) => s['name'] == 'LinkedIn') ? 'LinkedIn se consulta mediante una exportación autorizada.' : 'LinkedIn todavía requiere una integración de datos autorizada.'} Las ofertas remotas del exterior provienen de Himalayas (himalayas.app) y Jobicy (jobicy.com).',
                       style: type(13, medium, muted),
                     ),
                     space,

@@ -208,6 +208,8 @@ Color portalColor(String portal) => switch (portal) {
   'Nu Colombia' => const Color(0xff820ad1),
   'Rappi' => const Color(0xffc44435),
   'Addi' => const Color(0xff1858b2),
+  'Himalayas' => const Color(0xff4f46e5),
+  'Jobicy' => const Color(0xff0f7a5a),
   _ => const Color(0xff086b60),
 };
 
@@ -339,13 +341,23 @@ class JobCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (job.isPractice || step != null) ...[
+          if (job.isPractice ||
+              step != null ||
+              job.field('origin').isNotEmpty) ...[
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
                 if (job.isPractice)
                   Tag(Icons.school_rounded, job.field('practice')),
+                if (job.field('origin').isNotEmpty)
+                  Fact(
+                    Icons.public_rounded,
+                    job.field('origin') == 'Estados Unidos'
+                        ? 'Empresa de EE. UU.'
+                        : 'Empresa internacional',
+                    highlight: true,
+                  ),
                 if (step != null)
                   Fact(Icons.check_circle_outline, step!, highlight: true),
               ],

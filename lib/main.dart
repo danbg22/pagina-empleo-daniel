@@ -111,7 +111,7 @@ class _HomeState extends State<Home> {
     poll?.cancel();
     if (!results.busy && results.page == 1 && results.error == null) {
       poll = Timer(
-        Duration(seconds: results.loading ? 3 : 30),
+        Duration(seconds: results.loading ? 5 : 30),
         () => results.search(results.query, results.city, poll: true),
       );
     }
@@ -260,7 +260,28 @@ class _HomeState extends State<Home> {
     });
   }
 
+  // Con miles de ofertas conviene filtrar y ordenar solo cuando algo cambia.
+  List<Job> _filtered = [];
+  Object? _filteredFor;
   List<Job> get filtered {
+    if (tab != 0) return _select();
+    final key = Object.hash(
+      results.jobs,
+      results.jobs.length,
+      results.today,
+      jsonEncode(filters.toJson()),
+      sort,
+      viewed,
+      viewed == 'Todas' ? 0 : seen.length,
+    );
+    if (key != _filteredFor) {
+      _filtered = _select();
+      _filteredFor = key;
+    }
+    return _filtered;
+  }
+
+  List<Job> _select() {
     if (tab != 0) {
       return (tab == 1 ? book.saved : book.applied).values
           .toList()
@@ -408,6 +429,13 @@ class _HomeState extends State<Home> {
                     alert(
                       'Cobertura parcial. Revisa el estado de las fuentes.',
                     ),
+                  if (results.growing && !results.loading && !results.busy) ...[
+                    Text(
+                      'Recorriendo todos los departamentos. En unos minutos habrá miles de ofertas más.',
+                      style: type(13, medium, muted),
+                    ),
+                    space,
+                  ],
                   if (results.loading || results.busy) ...[
                     const LinearProgressIndicator(minHeight: 2),
                     gap,

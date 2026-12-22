@@ -73,7 +73,7 @@ class DiscoveryFilters extends StatelessWidget {
   /// Ofertas que cumplen la selección actual.
   final int Function() count;
 
-  static const _quick = {'practice', 'salary', 'published'};
+  static const _quick = {'practice', 'abroad', 'salary', 'published'};
 
   @override
   Widget build(BuildContext context) {
@@ -94,6 +94,7 @@ class DiscoveryFilters extends StatelessWidget {
             _toggle('practice', practiceFilter, Icons.school_outlined),
             _toggle('experience', noExperience, Icons.emoji_people_rounded),
             _toggle('mode', 'Remoto', Icons.home_work_outlined),
+            _toggle('abroad', abroadFilter, Icons.public_rounded),
             _menu(
               'salary',
               'Salario',
@@ -260,6 +261,7 @@ class _MoreFiltersState extends State<MoreFilters> {
     'contract',
     'mode',
     'education',
+    'origin',
     'publisher',
   ];
 

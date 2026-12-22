@@ -11,7 +11,8 @@ from .portales import _city, _plain, _text
 CERREJON = "Cerrejón"
 TP = "Teleperformance"
 RAPPI = "Rappi"
-ASHBY = {"Nu Colombia": "nubank", "Addi": "addi", "SugarAI": "sugarai", "Sokin": "sokin", "Pebl": "pebl"}
+ASHBY = {"Nu Colombia": "nubank", "Addi": "addi", "SugarAI": "sugarai", "Sokin": "sokin", "Pebl": "pebl",
+         "ElevenLabs": "elevenlabs", "Whop": "whop", "Simetrik": "simetrik"}
 HOSTS = {"www.cerrejon.com", "www.tp.com", "api.ashbyhq.com", "careers.rappi.com"}
 TP_FORMS = {"tpjobs.typeform.com", "tpjobs.pro.typeform.com"}
 APPLY_HOSTS = {"career4.successfactors.com", "jobs.ashbyhq.com", "careers.rappi.com", *TP_FORMS}

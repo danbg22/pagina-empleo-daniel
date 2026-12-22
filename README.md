@@ -40,9 +40,17 @@ Este entorno sirve para desarrollar y probar Camello. Para mantener un catálogo
 
 ## Prácticas y contratos de aprendizaje
 
-El filtro **Prácticas** reúne las plazas que el Servicio Público de Empleo declara como práctica (`PLAZA_PRACTICA`) y las que se reconocen por su título o descripción (`backend/practices.py`). El barrido periódico consulta además «contrato de aprendizaje», «etapa productiva», «practicante» y «pasante». Con el filtro activo, `/api/jobs?practices=1` busca prácticas por cargo y ciudad. Estas ofertas se conservan hasta 60 días desde su publicación mientras sigan vigentes en la fuente. Las demás conservan la ventana de siete días.
+El filtro **Prácticas** reúne las plazas que el Servicio Público de Empleo declara como práctica (`PLAZA_PRACTICA`) y las que se reconocen por su título o descripción (`backend/practices.py`). El barrido periódico consulta además «contrato de aprendizaje», «etapa productiva», «practicante» y «pasante». Con el filtro activo, `/api/jobs?practices=1` busca prácticas por cargo y ciudad. Estas ofertas se conservan hasta 60 días desde su publicación mientras sigan vigentes en la fuente. Las demás se muestran durante 30 días.
 
 El perfil es opcional. Sin perfil, los guardados, el historial y las búsquedas quedan en el navegador. Al crear uno, se copian a la cuenta.
+
+## Barrido nacional y empresas del exterior
+
+- **Barrido por departamentos:** cada 45 minutos recorre los 34 territorios del Servicio Público de Empleo, hasta tres consultas a la vez (`_wide` en `backend/providers/colombia.py`). El primero tarda unos minutos.
+- **Carteleras de empresas del exterior con puestos en Colombia:** Greenhouse, Ashby, SmartRecruiters y Lever. Para añadir una empresa, agrega su identificador en `backend/providers/portales.py` o `corporate.py` y su origen en `US_COMPANIES` o `FOREIGN_COMPANIES` (`backend/catalog.py`).
+- **Empleo remoto:** Himalayas (cada seis horas) y Jobicy (cada hora). Sus condiciones exigen citar la fuente, conservar el enlace original y no reenviar las ofertas a otros agregadores.
+
+La lista viaja sin descripciones cuando hay más de 500 ofertas. El navegador las pide al abrir cada una y solo vuelve a descargar el catálogo si cambió.
 
 ## Catálogo de empleo
 

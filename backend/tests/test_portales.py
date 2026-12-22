@@ -109,7 +109,8 @@ class OtherPortalTest(unittest.TestCase):
         def fetch(url):
             return encoded({"jobs": items if "/clara/" in url else []})
 
-        (offer,) = SOURCES["Greenhouse"](fetch)
+        offer, regional = SOURCES["Greenhouse"](fetch)
+        self.assertEqual(regional["location"], "Remoto · Latinoamérica")
         self.assertEqual(offer["url"], "https://job-boards.greenhouse.io/clara/jobs/456")
         self.assertEqual(offer["description"], "Ventas\nComisiones")
         self.assertEqual(offer["published"], "2026-10-01")

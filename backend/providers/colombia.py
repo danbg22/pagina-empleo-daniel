@@ -368,4 +368,50 @@ def _featured(fetch) -> list[dict]:
     return result
 
 
-SOURCES = {SOURCE: _featured}
+# Vacantes activas por departamento, para repartir las consultas del barrido
+# (22 de diciembre de 2026). Solo define cuántas páginas pedir a cada uno.
+WIDE = "Barrido por departamentos"
+_DEPARTMENTS = {
+    "BOGOTÁ, D.C.": 80711, "ANTIOQUIA": 55094, "VALLE DEL CAUCA": 18162, "CUNDINAMARCA": 16585,
+    "SANTANDER": 7773, "ATLÁNTICO": 7680, "RISARALDA": 6805, "BOLÍVAR": 3641, "CALDAS": 3383,
+    "META": 2343, "TOLIMA": 2287, "BOYACÁ": 1873, "HUILA": 1865, "NORTE DE SANTANDER": 1683,
+    "QUINDIO": 1532, "VACANTES PARA TODO EL TERRITORIO": 1340, "MAGDALENA": 1209, "CAUCA": 1076,
+    "CESAR": 1027, "NARIÑO": 872, "CASANARE": 860, "CÓRDOBA": 850, "LA GUAJIRA": 768, "SUCRE": 415,
+    "CAQUETÁ": 363, "ARCHIPIÉLAGO DE SAN ANDRÉS, PROVIDENCIA Y SANTA CATALINA": 205, "AMAZONAS": 198,
+    "PUTUMAYO": 186, "ARAUCA": 152, "CHOCÓ": 152, "GUAINÍA": 62, "GUAVIARE": 47, "VICHADA": 29,
+    "VAUPÉS": 12,
+}
+
+
+def _pages(total):
+    limit = next(n for least, n in ((50000, 16), (10000, 10), (5000, 8), (1000, 5), (0, 3)) if total > least)
+    return min(limit, -(-total // 50))
+
+
+def _wide(fetch) -> list[dict]:
+    """Recorre todos los departamentos con tres consultas simultáneas como máximo."""
+    # Por turnos: primero la página 1 de todos, luego la 2. Un corte no deja
+    # sin ofertas a los departamentos del final.
+    plan = sorted((page, name) for name, total in _DEPARTMENTS.items() for page in range(1, _pages(total) + 1))
+    errors = []
+
+    def read(task):
+        page, name = task
+        if len(errors) >= 15:
+            return None
+        try:
+            return _page(fetch, page, DEPARTAMENTO=name)
+        except (OSError, HTTPException, ValueError, RecursionError):
+            errors.append(name)
+            return None
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        batches = list(pool.map(read, plan))
+    if all(batch is None for batch in batches):
+        raise ValueError("No se pudo recorrer el Servicio Público de Empleo")
+    result = _Results({job["url"]: job for batch in batches for job in batch or ()}.values())
+    result.failed = tuple(dict.fromkeys(errors))
+    return result
+
+
+SOURCES = {SOURCE: _featured, WIDE: _wide}

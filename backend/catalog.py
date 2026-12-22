@@ -14,13 +14,32 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from .practices import KINDS, classify
-from .providers import colombia, corporate, partner, portales
+from .providers import colombia, corporate, international, partner, portales
 
-SOURCES = {**colombia.SOURCES, **portales.SOURCES, **corporate.SOURCES, **partner.configured_sources()}
-HOSTS = colombia.HOSTS | portales.HOSTS | corporate.HOSTS
-DESTINATIONS = colombia.APPLY_HOSTS | portales.APPLY_HOSTS | partner.APPLY_HOSTS | corporate.APPLY_HOSTS
+SOURCES = {**colombia.SOURCES, **portales.SOURCES, **corporate.SOURCES, **international.SOURCES,
+           **partner.configured_sources()}
+HOSTS = colombia.HOSTS | portales.HOSTS | corporate.HOSTS | international.HOSTS
+DESTINATIONS = international.APPLY_HOSTS | colombia.APPLY_HOSTS | portales.APPLY_HOSTS | partner.APPLY_HOSTS | corporate.APPLY_HOSTS
 CO = timezone(timedelta(hours=-5))
 MAX_BYTES = 10 * 1024 * 1024
+# Días que se conserva una oferta desde su publicación, mientras siga vigente.
+DAYS = 30
+PRACTICE_DAYS = 60
+# Las carteleras de empresas retiran la oferta al cerrarla.
+BOARD_DAYS = 120
+# Segundos entre lecturas de cada fuente. Las demás usan REFRESH_SECONDS.
+INTERVALS = {colombia.WIDE: 2700, international.HIMALAYAS: 21600, international.JOBICY: 3600,
+             **dict.fromkeys(portales.SOURCES, 900), **dict.fromkeys(corporate.ASHBY, 900)}
+SLOW = (colombia.WIDE, international.HIMALAYAS)
+US_COMPANIES = {
+    "Twilio", "Sezzle", "Cloudbeds", "Wizeline", "Airbnb", "Datadog", "HubSpot", "Five9", "CookUnity",
+    "Fresh Prints", "Verkada", "Netskope", "Alarm.com", "Whop", "ElevenLabs", "AECOM", "AbbVie", "Sutherland",
+    "NielsenIQ", "Pebl",
+}
+FOREIGN_COMPANIES = {
+    "SGS", "Bosch Group", "Accor", "Veolia", "Experian", "Endava", "Eurofins", "Red Bull", "Coface",
+    "Nu Colombia", "Sokin", "VTEX", "Clara", "Caseware", "Aleph", "Immiland Canada", "Teleperformance",
+}
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -82,20 +101,18 @@ def _date_and_instant(value):
 
 def _window():
     end = today()
-    return (date.fromisoformat(end) - timedelta(days=6)).isoformat(), end, time.time()
+    return _start(end, DAYS), end, time.time()
 
 
-@lru_cache(maxsize=4)
-def _practice_start(end):
-    # Las empresas publican sus prácticas con semanas de anticipación. Se
-    # conservan hasta 60 días mientras sigan en la cartelera y no hayan vencido.
-    return (date.fromisoformat(end) - timedelta(days=59)).isoformat()
+@lru_cache(maxsize=16)
+def _start(end, days):
+    return (date.fromisoformat(end) - timedelta(days=days - 1)).isoformat()
 
 
 def _current(item, window):
     start, end, now = window
-    if item.get("practice"):
-        start = _practice_start(end)
+    if "days" in item:
+        start = _start(end, item["days"])
     published = item.get("published", "")
     return ((start <= published <= end or (item.get("activeListing") is True and published <= end))
             and item.get("expires", end) >= end
@@ -113,6 +130,8 @@ def _valid_link(source, row):
                 and colombia._apply_url(url) == (row.get("publisher"), url))
     if row.get("publisher", source) != source:
         return False
+    if source in international.SOURCES:
+        return international.valid_link(source, url)
     if source in corporate.SOURCES:
         return corporate.valid_link(source, url)
     if source in partner.configured_sources():
@@ -182,6 +201,9 @@ def prepare(source, rows):
                 row["title"], declared=row.get("contract") == "Prácticas")
             if practice in KINDS:
                 item["practice"] = practice
+                item["days"] = PRACTICE_DAYS
+            if source in portales.SOURCES:
+                item["days"] = BOARD_DAYS
             if source in corporate.SOURCES:
                 item["activeListing"] = True
             if source in corporate.UNDATED_SOURCES and row.get("published") is None:
@@ -207,12 +229,16 @@ def prepare(source, rows):
             continue
         item.update({k: " ".join(row[k].split())[:200] for k in (
             "company", "location", "publisher", "mode", "contract", "experience",
-            "category", "currency", "education", "salaryLabel",
+            "category", "currency", "education", "salaryLabel", "origin",
         ) if isinstance(row.get(k), str) and row[k].strip()})
         if item.get("practice") and item.get("contract") in (None, "Prácticas"):
             item["contract"] = item["practice"]
         item["description"] = description[:6000]
         item.update({key: row[key] for key in ("salaryMin", "salaryMax") if key in row})
+        if item["company"] in US_COMPANIES:
+            item["origin"] = "Estados Unidos"
+        elif item["company"] in FOREIGN_COMPANIES:
+            item["origin"] = "Internacional"
         item["title"] = title
         item["source"] = source
         item.setdefault("publisher", source)
@@ -222,6 +248,8 @@ def prepare(source, rows):
             item["evidence"] = row["evidence"][:240]
         elif source in corporate.SOURCES:
             item["evidence"] = f"Figura en la cartelera oficial de {source}, consultada directamente."
+        elif source in international.SOURCES:
+            item["evidence"] = f"Publicada en {source}, portal de empleo remoto que indica contratación en Colombia."
         elif source in partner.configured_sources():
             item["evidence"] = f"Oferta recibida mediante una exportación de {source}."
         else:
@@ -306,6 +334,11 @@ def combine(rows, query="", city="", matched=(), *, window=None):
     return [item for _, item in found]
 
 
+# Campos que la lista no necesita.
+_DETAIL = {"description", "evidence", "url", "expiresAt", "days"}
+MAX_LISTED = 12000
+
+
 class Busy(Exception):
     pass
 
@@ -343,8 +376,8 @@ class Cache:
 
 
 class Catalog:
-    # Se renueva cada cinco minutos. Si se pierde un ciclo completo, ocultar la
-    # muestra hasta que haya otra lectura satisfactoria.
+    # Cada cinco minutos, salvo las fuentes de INTERVALS. Si se pierde un ciclo
+    # completo, ocultar la muestra hasta que haya otra lectura satisfactoria.
     REFRESH_SECONDS = 300
 
     def __init__(self):
@@ -355,10 +388,15 @@ class Catalog:
         self.journal = {name: deque(maxlen=12) for name in SOURCES}
         self.generation = {name: 0 for name in SOURCES}
 
+    def version(self):
+        """Cambia con cada lectura. Evita reenviar el catálogo si sigue igual."""
+        with self.lock:
+            return f"{today()}-{sum(self.generation.values())}"
+
     def update(self, name):
         try:
             raw = SOURCES[name](fetch)
-            items = prepare(name, raw)
+            items = prepare(colombia.SOURCE if name == colombia.WIDE else name, raw)
             # Una fuente puede estar disponible sin publicar nada esta semana.
             status = "partial" if getattr(raw, "failed", ()) else "ok"
         except Exception as exc:
@@ -366,21 +404,35 @@ class Catalog:
             items, status = [], "error"
         timestamp = int(time.time())
         with self.lock:
+            previous, read, state = self.sources[name]
+            if status == "error" and name in SLOW and self._usable(name, read, state, timestamp):
+                # Una falla puntual no debe borrar un barrido que aún es reciente.
+                items, timestamp, status = previous, read, "partial"
             self.sources[name] = items, timestamp, status
             self.generation[name] += 1
             self.journal[name].append(dict(updated=timestamp, status=status, count=len(items)))
 
-    def _usable(self, timestamp, status, now):
+    def _usable(self, name, timestamp, status, now):
         return (status in ("ok", "partial") and timestamp is not None
-                and 0 <= now - timestamp < 2 * self.REFRESH_SECONDS)
+                and 0 <= now - timestamp < 2 * INTERVALS.get(name, self.REFRESH_SECONDS))
 
     def run(self):
-        def loop():
+        def loop(names):
+            due = dict.fromkeys(names, 0)
             while True:
+                now = time.monotonic()
+                ready = [name for name in names if due[name] <= now]
                 with ThreadPoolExecutor(max_workers=4) as pool:
-                    list(pool.map(self.update, SOURCES))
+                    list(pool.map(self.update, ready))
+                for name in ready:
+                    failed = self.sources[name][2] == "error"
+                    due[name] = now + (self.REFRESH_SECONDS if failed
+                                       else INTERVALS.get(name, self.REFRESH_SECONDS)) - 1
                 time.sleep(self.REFRESH_SECONDS)
-        Thread(target=loop, daemon=True).start()
+        # Los barridos largos van aparte para no retrasar las demás fuentes.
+        Thread(target=loop, args=([n for n in SOURCES if n not in SLOW],), daemon=True).start()
+        for name in SLOW:
+            Thread(target=loop, args=([name],), daemon=True).start()
 
     def search(self, query="", city="", page=1, practices=False):
         if type(page) is not int or not 1 <= page <= 20:
@@ -416,12 +468,14 @@ class Catalog:
         rows = list(extra)
         window = _window()
         for name, (items, timestamp, status) in snapshot.items():
-            if self._usable(timestamp, status, window[2]):
+            if self._usable(name, timestamp, status, window[2]):
                 items = [item for item in items if _current(item, window)]
             else:
                 items = []
                 if status != "loading":
                     status = "error"
+                elif name in SLOW:
+                    status = "updating"
             if page == 1 and not (warning and name == colombia.SOURCE):
                 rows.extend(items)
             publishers = dict(Counter(item["publisher"] for item in items))
@@ -430,18 +484,31 @@ class Catalog:
         if practices:
             rows = [item for item in rows if item.get("practice")]
         jobs = combine(rows, query, city, {x["id"] for x in extra}, window=window)
-        return dict(jobs=jobs, sources=sources, warning=warning,
+        found = len(jobs)
+        if found > 500:
+            # El detalle se pide al abrir la oferta. Así caben miles en una respuesta.
+            kept = {x["id"] for x in extra}
+            jobs = [job if job["id"] in kept else {k: v for k, v in job.items() if k not in _DETAIL}
+                    for job in jobs[:MAX_LISTED]]
+        return dict(jobs=jobs, total=found, version=self.version(), sources=sources, warning=warning,
                     refreshSeconds=self.REFRESH_SECONDS,
                     date=window[1], more=page < 20 and more and (not warning or page > 1))
 
     def detail(self, job_id):
+        window = _window()
+        with self.lock:
+            snapshot = self.sources.copy()
+        for name, (items, timestamp, status) in snapshot.items():
+            if name != "SmartRecruiters" and self._usable(name, timestamp, status, window[2]):
+                job = next((x for x in items if x["id"] == job_id), None)
+                if job and _current(job, window):
+                    return {k: job[k] for k in ("description", "evidence")}
         source = "SmartRecruiters"
         with self.lock:
             items, timestamp, status = self.sources[source]
             generation = self.generation[source]
-        window = _window()
         job = next((x for x in items if x["id"] == job_id), None)
-        if not (job and self._usable(timestamp, status, window[2]) and _current(job, window)):
+        if not (job and self._usable(source, timestamp, status, window[2]) and _current(job, window)):
             raise KeyError()
         try:
             data = self.cache.load(("detail", generation, job_id),

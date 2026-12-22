@@ -21,8 +21,14 @@ const salaryOptions = {
   'Desde 5 millones': 5,
   'Desde 8 millones': 8,
 };
-const recency = {'Hoy': 1, 'Últimos 3 días': 3, 'Últimos 7 días': 7};
+const recency = {
+  'Hoy': 1,
+  'Últimos 3 días': 3,
+  'Últimos 7 días': 7,
+  'Últimos 15 días': 15,
+};
 const practiceFilter = 'Prácticas';
+const abroadFilter = 'Empresas del exterior';
 const noExperience = 'Sin experiencia';
 const unspecified = 'Sin especificar';
 const experienceGroups = [
@@ -35,33 +41,33 @@ const experienceGroups = [
 /// Áreas simples. Se deducen del cargo y, si no basta, del sector publicado.
 /// El orden importa: gana la primera coincidencia.
 final areas = <String, RegExp>{
-  'Legal': RegExp(r'\b(derecho|abogad|juridic|legal|judica)'),
+  'Legal': RegExp(r'\b(derecho|abogad|juridic|legal|judica|attorney|paralegal|lawyer)'),
   'Talento humano y SST': RegExp(
-    r'\b(talento humano|recursos humanos|gestion humana|seleccion de|nomina|sst|hseq?|seguridad y salud|psicolog)',
+    r'\b(talento humano|recursos humanos|gestion humana|seleccion de|nomina|sst|hseq?|seguridad y salud|psicolog|recruit|human resources|talent acquisition|payroll)',
   ),
   'Salud': RegExp(
-    r'\b(salud|medic[oa]s?\b|enfermer|odontolog|terapeuta|fisioterap|farmac|bacteriolog|laboratorio clinico|instrumentador|optometr)',
+    r'\b(salud|medic[oa]s?\b|enfermer|odontolog|terapeuta|fisioterap|farmac|bacteriolog|laboratorio clinico|instrumentador|optometr|nurse|medical|healthcare|clinical)',
   ),
   'Educación': RegExp(
-    r'\b(docente|profesor|educa|instructor|formador|pedagog)',
+    r'\b(docente|profesor|educa|instructor|formador|pedagog|teacher|tutor)',
   ),
   'Mercadeo, diseño y medios': RegExp(
-    r'\b(mercadeo|marketing|disen|comunicacion social|comunicaciones|publicidad|audiovisual|contenido|community)',
+    r'\b(mercadeo|marketing|disen|comunicacion social|comunicaciones|publicidad|audiovisual|contenido|community|design|copywriter|content|seo|video editor)',
   ),
   'Tecnología y datos': RegExp(
-    r'\b(software|sistemas|datos|data|developer|desarrollador|programador|devops|informatic|telecomunicaciones|soporte tecnico|analytics|qa)\b',
+    r'\b(software|sistemas|datos|data|developer|desarrollador|programador|devops|informatic|telecomunicaciones|soporte tecnico|analytics|qa|full.?stack|backend|front.?end|machine learning|ai|cloud|engineer|engineering|scientist|security|it|technical)\b',
   ),
   'Hotelería y cocina': RegExp(
     r'\b(cocin|meser|hotel|gastronom|restaurante|barista|panader|chef|alojamiento|camarer)',
   ),
   'Logística y transporte': RegExp(
-    r'\b(logistic|conductor|bodega|almacen|transporte|inventario|mensajer|compras|supply|comercio exterior|montacarg)',
+    r'\b(logistic|conductor|bodega|almacen|transporte|inventario|mensajer|compras|supply|comercio exterior|montacarg|logistics|warehouse|procurement)',
   ),
   'Administración y finanzas': RegExp(
-    r'\b(administrativ|administracion|contab|contador|contadur|financ|tesorer|cartera|secretari|recepcion|archivo|gestion documental|auditor|facturacion)',
+    r'\b(administrativ|administracion|contab|contador|contadur|financ|tesorer|cartera|secretari|recepcion|archivo|gestion documental|auditor|facturacion|account(ant|ing)|bookkeep|finance|financial|billing|administrative|virtual assistant|executive assistant|operations)',
   ),
   'Ventas y servicio al cliente': RegExp(
-    r'\b(ventas?|comercial|asesor|call center|contact center|cliente|vendedor|impulsador|cajer|mercaderist|consumidor)',
+    r'\b(ventas?|comercial|asesor|call center|contact center|cliente|vendedor|impulsador|cajer|mercaderist|consumidor|sales|customer|account (executive|manager)|business development|support)',
   ),
   'Producción y mantenimiento': RegExp(
     r'\b(operari|produccion|mantenimiento|operador|soldador|manufactura|calidad|mecanizado|confeccion|electromecanic)',
@@ -93,6 +99,8 @@ const filterNames = {
   'published': 'Fecha de publicación',
   'contract': 'Contrato o jornada',
   'publisher': 'Portal',
+  'abroad': 'Empresas del exterior',
+  'origin': 'Origen de la empresa',
   'experience': 'Experiencia',
   'education': 'Nivel de estudios',
   'category': 'Área profesional',
@@ -111,6 +119,8 @@ const allowedSites = {
   'tpjobs.pro.typeform.com',
   'jobs.ashbyhq.com',
   'careers.rappi.com',
+  'himalayas.app',
+  'jobicy.com',
 };
 
 bool allowedJobUrl(String url) {
@@ -133,8 +143,15 @@ bool allowedJobUrl(String url) {
               (uri.queryParameters['utm_term']?.isNotEmpty ?? false))) &&
       (uri.host != 'jobs.ashbyhq.com' ||
           RegExp(
-            r'^/(?:nubank|addi|sugarai|sokin|pebl)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+            r'^/(?:nubank|addi|sugarai|sokin|pebl|elevenlabs|whop|simetrik)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
           ).hasMatch(uri.path)) &&
+      (uri.host != 'himalayas.app' ||
+          (RegExp(
+                r'^/companies/[\w.%-]+/jobs/[\w.%-]+$',
+              ).hasMatch(uri.path) &&
+              uri.query == 'utm_source=api')) &&
+      (uri.host != 'jobicy.com' ||
+          RegExp(r'^/jobs/[0-9]+-[\w%-]+$').hasMatch(uri.path)) &&
       (uri.host != 'careers.rappi.com' ||
           RegExp(
             r'^/es/careers/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
@@ -207,9 +224,12 @@ class Job {
       'practice' => isPractice ? practiceFilter : '',
       'experience' => experience,
       'category' => area,
+      'abroad' => field('origin').isEmpty ? '' : abroadFilter,
       _ => field(key),
     };
-    return value.isEmpty && key != 'practice' ? unspecified : value;
+    return value.isEmpty && key != 'practice' && key != 'abroad'
+        ? unspecified
+        : value;
   }
 
   DateTime? get published => DateTime.tryParse(field('published'));
@@ -254,6 +274,7 @@ class Filters {
           'experience' => {...experienceGroups, unspecified},
           'category' => {...areas.keys, otherArea},
           'practice' => {practiceFilter},
+          'abroad' => {abroadFilter},
           _ => null,
         };
         if (known != null) values.retainAll(known);
@@ -333,11 +354,14 @@ class SearchResults extends ChangeNotifier {
   String query = '', city = '';
   String? error, warning;
   bool busy = false, more = false, practices = false;
+  /// Hay un barrido largo en marcha: seguirán llegando ofertas.
+  bool get growing => sources.any((e) => e['status'] == 'updating');
   int _request = 0, page = 1;
-  int refreshSeconds = 300;
+  int refreshSeconds = 300, total = 0;
+  String version = '';
   bool get loading => sources.any((e) => e['status'] == 'loading');
   bool get incomplete =>
-      sources.any((e) => !['ok', 'loading'].contains(e['status']));
+      sources.any((e) => !['ok', 'loading', 'updating'].contains(e['status']));
 
   @override
   void dispose() {
@@ -374,8 +398,11 @@ class SearchResults extends ChangeNotifier {
         'city': city,
         'page': '$target',
         if (this.practices) 'practices': '1',
+        if (poll && version.isNotEmpty) 'known': version,
       });
-      if (request != _request) return;
+      if (request != _request || result['unchanged'] == true) return;
+      version = result['version'] as String? ?? '';
+      total = result['total'] as int? ?? 0;
       sources = (result['sources'] as List).cast<Json>();
       refreshSeconds = result['refreshSeconds'] as int? ?? refreshSeconds;
       today = DateTime.parse(result['date'] as String);

@@ -123,7 +123,10 @@ class Handler(BaseHTTPRequestHandler):
                 if parts.path == "/api/session":
                     return self.result(self.server.sessions.public(self.session_id()))
                 if parts.path == "/api/jobs":
-                    return self.result(self.server.catalog.search(*parameters(parts.query)))
+                    query, known = re.subn(r"(?:^|&)known=([0-9-]{1,40})$", "", parts.query)
+                    if known and parts.query.endswith("known=" + self.server.catalog.version()):
+                        return self.result({"unchanged": True})
+                    return self.result(self.server.catalog.search(*parameters(query)))
                 if re.fullmatch(r"/api/detail/[0-9a-f]{24}", parts.path):
                     return self.result(self.server.catalog.detail(parts.path.split("/")[-1]))
                 return self.result({}, 404)

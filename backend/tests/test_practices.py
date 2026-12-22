@@ -88,15 +88,15 @@ class PracticeTests(unittest.TestCase):
             spe.search_practices(outage)
 
     @patch.object(catalog, "today", return_value="2026-07-20")
-    def test_practices_stay_sixty_days_and_fill_the_contract(self, _):
+    def test_open_boards_keep_practices_and_fill_the_contract(self, _):
         def job(number, title, published):
             return dict(title=title, company="SGS", location="Bogotá", published=published,
                         url=f"https://jobs.smartrecruiters.com/SGS/{number}")
 
         rows = catalog.prepare("SmartRecruiters", [
             job(1, "Practicante de mercadeo", "2026-05-22"),
-            job(2, "Practicante de mercadeo", "2026-05-21"),
-            job(3, "Analista de mercadeo", "2026-07-01"),
+            job(2, "Practicante de mercadeo", "2026-03-01"),
+            job(3, "Analista de mercadeo", "2026-03-01"),
             {**job(4, "Marketing", "2026-07-19"), "contract": "Prácticas"},
         ])
         self.assertEqual([row["url"][-1] for row in rows], ["1", "4"])

@@ -44,6 +44,11 @@ class FixedDateTest(unittest.TestCase):
             catalog.datetime(2026, 7, 20, 14, tzinfo=catalog.CO).timestamp()))
         self.today = date.start()
         self.clock = clock.start()
+        # Ventanas cortas para probar los límites con fechas cercanas.
+        for name in ("DAYS", "BOARD_DAYS"):
+            days = patch.object(catalog, name, 7)
+            days.start()
+            self.addCleanup(days.stop)
         self.addCleanup(date.stop)
         self.addCleanup(clock.stop)
 
