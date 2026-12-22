@@ -406,12 +406,17 @@ class _SpotlightState extends State<Spotlight> {
                         'education',
                       ])
                         if (j.field(key).isNotEmpty)
-                          Fact(switch (key) {
-                            'mode' => Icons.domain_outlined,
-                            'experience' => Icons.timeline_rounded,
-                            'education' => Icons.school_outlined,
-                            _ => Icons.work_outline_rounded,
-                          }, key == 'experience' ? j.experienceLabel : j.field(key)),
+                          Fact(
+                            switch (key) {
+                              'mode' => Icons.domain_outlined,
+                              'experience' => Icons.timeline_rounded,
+                              'education' => Icons.school_outlined,
+                              _ => Icons.work_outline_rounded,
+                            },
+                            key == 'experience'
+                                ? j.experienceLabel
+                                : j.field(key),
+                          ),
                     ],
                   ),
                   if (j.field('description').isNotEmpty) ...[

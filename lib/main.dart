@@ -155,11 +155,7 @@ class _HomeState extends State<Home> {
   void refine() {
     setState(() => limit = 12);
     if (filters.practices != results.practices) {
-      results.search(
-        results.query,
-        results.city,
-        practices: filters.practices,
-      );
+      results.search(results.query, results.city, practices: filters.practices);
     }
   }
 
@@ -276,8 +272,7 @@ class _HomeState extends State<Home> {
           (job) =>
               filters.matches(job, results.today) &&
               (viewed == 'Todas' ||
-                  (viewed == 'Vistas') ==
-                      seen.contains(job.id)),
+                  (viewed == 'Vistas') == seen.contains(job.id)),
         )
         .toList();
     switch (sort) {
@@ -688,10 +683,7 @@ class _HomeState extends State<Home> {
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12,
         children: [
-          Text(
-            countLabel(count),
-            style: type(narrow ? 21 : 24, heavy),
-          ),
+          Text(countLabel(count), style: type(narrow ? 21 : 24, heavy)),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [

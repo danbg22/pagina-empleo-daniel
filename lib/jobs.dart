@@ -42,7 +42,9 @@ final areas = <String, RegExp>{
   'Salud': RegExp(
     r'\b(salud|medic[oa]s?\b|enfermer|odontolog|terapeuta|fisioterap|farmac|bacteriolog|laboratorio clinico|instrumentador|optometr)',
   ),
-  'Educación': RegExp(r'\b(docente|profesor|educa|instructor|formador|pedagog)'),
+  'Educación': RegExp(
+    r'\b(docente|profesor|educa|instructor|formador|pedagog)',
+  ),
   'Mercadeo, diseño y medios': RegExp(
     r'\b(mercadeo|marketing|disen|comunicacion social|comunicaciones|publicidad|audiovisual|contenido|community)',
   ),
@@ -183,8 +185,9 @@ class Job {
     return experienceGroups[months < 48 ? 2 : 3];
   }
 
-  String get experienceLabel =>
-      field('experience') == '0 meses reportados' ? noExperience : field('experience');
+  String get experienceLabel => field('experience') == '0 meses reportados'
+      ? noExperience
+      : field('experience');
 
   late final String area = () {
     final name = fold(title);

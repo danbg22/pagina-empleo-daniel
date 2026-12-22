@@ -208,7 +208,10 @@ class DiscoveryFilters extends StatelessWidget {
         onChanged();
       },
       itemBuilder: (_) => [
-        PopupMenuItem(value: '', child: Text('Cualquiera', style: type(14))),
+        PopupMenuItem(
+          value: '',
+          child: Text('Cualquiera', style: type(14)),
+        ),
         for (final option in options)
           PopupMenuItem(
             key: ValueKey('option-$key-$option'),
@@ -279,7 +282,8 @@ class _MoreFiltersState extends State<MoreFilters> {
       }
     }
     // De más a menos ofertas. Lo que no está informado va al final.
-    int last(String value) => value == unspecified || value == otherArea ? 1 : 0;
+    int last(String value) =>
+        value == unspecified || value == otherArea ? 1 : 0;
     final labels = counts.keys.toList()
       ..sort((a, b) {
         if (last(a) != last(b)) return last(a) - last(b);
@@ -307,9 +311,7 @@ class _MoreFiltersState extends State<MoreFilters> {
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final key in _sections) _section(key),
-                ],
+                children: [for (final key in _sections) _section(key)],
               ),
             ),
           ),

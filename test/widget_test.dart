@@ -100,7 +100,10 @@ void main() {
         supportedLocales: const [Locale('es', 'CO')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: camelloTheme(),
-        home: Home(api: api, account: TestAccount(api), logout: () async {},
+        home: Home(
+          api: api,
+          account: TestAccount(api),
+          logout: () async {},
           openProfile: (_) {},
         ),
       ),
@@ -144,7 +147,10 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('Elegir ciudad'));
-    await tap(tester, find.widgetWithText(PopupMenuItem<String>, 'Barranquilla'));
+    await tap(
+      tester,
+      find.widgetWithText(PopupMenuItem<String>, 'Barranquilla'),
+    );
     await tap(tester, find.byKey(const ValueKey('filter-more')));
     await tap(tester, find.byKey(const ValueKey('option-mode-Híbrido')));
     await tap(tester, find.text('Ver 1 oferta'));
