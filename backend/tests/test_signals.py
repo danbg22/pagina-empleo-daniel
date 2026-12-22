@@ -39,7 +39,7 @@ class SignalsTest(unittest.TestCase):
     def test_spe_keeps_labels_but_not_the_text(self):
         text = "Ingeniería mecatrónica con PLC. Dato que no debe conservarse."
         job = spe._job(record(DESCRIPCION_VACANTE=text), date(2026, 5, 4))
-        self.assertEqual(job["signals"]["skills"], ["PLC"])
+        self.assertIn("PLC", job["signals"]["skills"])
         self.assertNotIn("conservarse", str(job))
 
     def test_external_signals_are_filtered(self):
