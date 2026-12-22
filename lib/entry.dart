@@ -64,6 +64,7 @@ class Entrance extends StatefulWidget {
     Account account,
     Future<void> Function() logout,
     void Function(bool create) openProfile,
+    SearchResults market,
   )
   builder;
   @override
@@ -160,7 +161,7 @@ class _EntranceState extends State<Entrance> {
       child: inside || account.user != null
           ? KeyedSubtree(
               key: ValueKey(account.user?['uid'] ?? 'sin-perfil'),
-              child: widget.builder(account, logout, openProfile),
+              child: widget.builder(account, logout, openProfile, market),
             )
           : Landing(
               market: market,

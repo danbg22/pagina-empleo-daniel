@@ -363,6 +363,17 @@ class SearchResults extends ChangeNotifier {
   bool get incomplete =>
       sources.any((e) => !['ok', 'loading', 'updating'].contains(e['status']));
 
+  /// Aprovecha el catálogo que ya descargó la portada.
+  void adopt(SearchResults other) {
+    jobs = other.jobs;
+    sources = other.sources;
+    today = other.today;
+    version = other.version;
+    total = other.total;
+    refreshSeconds = other.refreshSeconds;
+    more = other.more;
+  }
+
   @override
   void dispose() {
     _request++;
