@@ -38,6 +38,7 @@ class LocalApi implements JobApi {
             'publisher': 'SmartRecruiters',
             'mode': id == '1' ? 'Presencial' : 'Híbrido',
             'contract': 'Tiempo completo',
+            'skills': ['Laboratorio', 'Calidad'],
             'published': '2026-12-14',
             'expires': '2026-12-20',
             'links': [
@@ -189,6 +190,20 @@ void main() {
     await tap(tester, find.text('Ofertas para mí'));
     expect(find.textContaining('tus búsquedas más recientes'), findsOneWidget);
     expect(find.byType(JobCard), findsNWidgets(2));
+  });
+  testWidgets('Las preferencias consultan y explican ofertas afines', (
+    tester,
+  ) async {
+    final api = await start(tester, 1280);
+    await tap(tester, find.text('Ofertas para mí'));
+    await tap(tester, find.byKey(const ValueKey('preferences')));
+    await tap(tester, find.byKey(const ValueKey('me-Laboratorio')));
+    await tap(tester, find.byKey(const ValueKey('me-Calidad')));
+    await tap(tester, find.text('Ver ofertas para mí'));
+    expect(api.queries.map((q) => q['q']), containsAll(['Laboratorio']));
+    expect(find.text('Editar preferencias'), findsOneWidget);
+    expect(find.byType(JobCard), findsNWidgets(2));
+    expect(find.textContaining('Menciona Laboratorio'), findsWidgets);
   });
   testWidgets('Marca las ofertas abiertas y las añade al historial', (
     tester,

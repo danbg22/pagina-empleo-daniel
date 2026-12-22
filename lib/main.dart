@@ -8,7 +8,9 @@ import 'design.dart';
 import 'details.dart';
 import 'discovery.dart';
 import 'entry.dart';
+import 'for_me.dart';
 import 'jobs.dart';
+import 'match.dart';
 import 'search_banner.dart';
 
 void main() => runApp(Camello(api: JobApi()));
@@ -96,6 +98,8 @@ class _HomeState extends State<Home> {
   late final suggestions = SearchResults(widget.api);
   Timer? retry;
   List<Job> matches = [];
+  Map<String, Fit> fits = {};
+  MatchProfile get me => MatchProfile.of(book.preferences);
   bool restored = false;
   void refreshMatches() {
     retry?.cancel();
@@ -108,6 +112,16 @@ class _HomeState extends State<Home> {
         () => suggestions.search('', '', poll: true),
       );
     }
+    final profile = me;
+    if (profile.ready) {
+      final found = rankFor(suggestions.pool, profile, suggestions.today);
+      setState(() {
+        matches = [for (final item in found) item.job];
+        fits = {for (final item in found) item.job.id: item};
+      });
+      return;
+    }
+    fits = {};
     setState(
       () => matches = recommended(
         (results.query.isEmpty && results.city.isEmpty)
@@ -120,6 +134,32 @@ class _HomeState extends State<Home> {
         profession,
         suggestions.today,
       ),
+    );
+  }
+
+  void preferences() => panel(
+    context,
+    MatchForm(
+      initial: me.ready || profession.isEmpty
+          ? me
+          : MatchProfile(career: _careerFor(profession)),
+      onSave: (value) {
+        book.preferences = value.toJson();
+        limit = 12;
+        persist();
+        refreshMatches();
+        suggestions.enrich(value.queries);
+      },
+    ),
+    width: 700,
+  );
+
+  /// Propone una carrera a partir de la profesión escrita en el perfil.
+  static String _careerFor(String text) {
+    final wanted = fold(text);
+    return careerSkills.keys.firstWhere(
+      (career) => wanted.length > 4 && fold(career).contains(wanted),
+      orElse: () => '',
     );
   }
 
@@ -228,6 +268,7 @@ class _HomeState extends State<Home> {
       } else {
         suggestions.search('', '');
       }
+      if (me.ready && !suggestions.enriching) suggestions.enrich(me.queries);
     }
     if (scroll.hasClients) scroll.jumpTo(0);
   }
@@ -641,16 +682,38 @@ class _HomeState extends State<Home> {
                         ),
                         gap,
                         Text(
-                          book.recent.isEmpty && profession.isEmpty
+                          me.ready
+                              ? summary(me)
+                              : book.recent.isEmpty && profession.isEmpty
                               ? 'Empieza con estas ofertas. Busca un cargo o una ciudad para personalizar esta selección.'
                               : 'Priorizamos ${[if (profession.isNotEmpty) 'tu profesión ($profession)', if (book.recent.isNotEmpty) 'tus búsquedas más recientes'].join(' y ')}.',
                           style: type(14, medium, white),
+                        ),
+                        space,
+                        FilledButton.icon(
+                          key: const ValueKey('preferences'),
+                          onPressed: preferences,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: lime,
+                            foregroundColor: night,
+                          ),
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                          label: Text(
+                            me.ready
+                                ? 'Editar preferencias'
+                                : 'Personalizar con mi perfil',
+                          ),
                         ),
                       ],
                     ),
                   ),
                   space,
-                  if (suggestions.busy ||
+                  if (me.ready && listings.isNotEmpty) ...[
+                    Text(countLabel(listings.length), style: type(22, heavy)),
+                    gap,
+                  ],
+                  if (suggestions.enriching ||
+                      suggestions.busy ||
                       suggestions.loading ||
                       (suggestions.growing && listings.isEmpty)) ...[
                     const LinearProgressIndicator(),
@@ -1029,9 +1092,19 @@ class _HomeState extends State<Home> {
     );
   }
 
+  String summary(MatchProfile me) => [
+    if (me.career.isNotEmpty) me.career,
+    if (me.stages.isNotEmpty) me.stages.join(', ').toLowerCase(),
+    me.experience.toLowerCase(),
+    if (me.city.isNotEmpty) me.city,
+    if (me.skills.isNotEmpty)
+      '${me.skills.length} ${me.skills.length == 1 ? 'habilidad' : 'habilidades'}',
+  ].join('  ·  ');
+
   Widget card(Job job) => JobCard(
     job: job,
     saved: book.saved.containsKey(job.id),
+    note: tab == 4 && fits[job.id] != null ? FitNote(fits[job.id]!) : null,
     step: book.steps[job.id],
     viewed: seen.contains(job.id),
     today: results.today,

@@ -13,6 +13,7 @@ from threading import BoundedSemaphore, Lock, Thread
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
+from . import signals
 from .practices import KINDS, classify
 from .providers import colombia, corporate, international, partner, portales
 
@@ -267,6 +268,7 @@ def prepare(source, rows):
         item["title"] = title
         if _only_title(item):
             continue
+        item.update(signals.valid(row["signals"]) if "signals" in row else signals.read(title, description))
         item["source"] = source
         item.setdefault("publisher", source)
         if source == colombia.SOURCE:

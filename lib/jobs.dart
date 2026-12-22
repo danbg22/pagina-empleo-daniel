@@ -412,9 +412,46 @@ class SearchResults extends ChangeNotifier {
     more = other.more;
   }
 
+  /// Ofertas de consultas puntuales, aparte del catálogo general.
+  final _extra = <String, Job>{};
+  int _enriching = 0;
+  bool enriching = false;
+  List<Job> get pool {
+    final ids = {for (final job in jobs) job.id};
+    return [...jobs, ..._extra.values.where((job) => !ids.contains(job.id))];
+  }
+
+  /// Consulta uno por uno los términos de un perfil. Una falla no detiene el resto.
+  Future<void> enrich(List<(String, String)> queries) async {
+    final turn = ++_enriching;
+    enriching = true;
+    _extra.clear();
+    notifyListeners();
+    for (final (term, place) in queries) {
+      try {
+        final result = await api.get('/api/jobs', {
+          'q': term,
+          'city': place,
+          'page': '1',
+        });
+        if (turn != _enriching) return;
+        for (final row in (result['jobs'] as List).cast<Json>()) {
+          final job = Job(row);
+          _extra[job.id] = job;
+        }
+      } on Exception {
+        if (turn != _enriching) return;
+      }
+      notifyListeners();
+    }
+    enriching = false;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _request++;
+    _enriching++;
     super.dispose();
   }
 
@@ -508,6 +545,8 @@ class Notebook {
     if (recent.length > 12) recent.removeLast();
   }
 
+  /// Preferencias de «Ofertas para mí». No se envían al servidor.
+  Json? preferences;
   final views = <String>{};
   final history = <String, Job>{};
   static const historyLimit = 100;
@@ -541,6 +580,7 @@ class Notebook {
         }
       }
       steps.addAll((json['steps'] as Json).cast<String, String>());
+      preferences = json['preferences'] as Json?;
       recent.addAll((json['recent'] as List? ?? []).cast<Json>().take(12));
       searches.addAll((json['searches'] as List).cast<Json>());
       views.addAll((json['views'] as List? ?? []).cast<String>());
@@ -565,6 +605,7 @@ class Notebook {
     for (final item in other.recent.reversed) {
       remember(item['query'], item['city']);
     }
+    preferences ??= other.preferences;
     views.addAll(other.views);
     other.history.values.forEach(recordView);
   }
@@ -596,6 +637,7 @@ class Notebook {
           'steps': steps,
           'searches': searches,
           'recent': recent,
+          'preferences': ?preferences,
           'views': views.toList(),
           // Limita el tamaño de las fichas que solo devolvió la búsqueda.
           'history': [

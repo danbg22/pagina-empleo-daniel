@@ -46,6 +46,8 @@ Se puede buscar sin cuenta. Para guardar una oferta se requiere una sesión acti
 
 **Ofertas para mí** ordena las ofertas vigentes por coincidencias con la profesión y las últimas 12 búsquedas explícitas del navegador. Los términos más frecuentes y recientes tienen mayor peso. La ciudad ayuda a ordenar las coincidencias. Sin preferencias se muestra el catálogo general.
 
+Con **Personalizar con mi perfil** se indican carrera, situación (estudiante, materias terminadas, graduado o posgrado), experiencia, ciudad y habilidades. Las ofertas se ordenan entonces por afinidad y cada ficha explica por qué aparece y qué conviene confirmar. Las preferencias se guardan solo en el navegador. El servidor lee el texto original de cada oferta y conserva únicamente etiquetas (`backend/signals.py`). El puntaje se calcula en el navegador con reglas fijas (`lib/match.dart`), sin servicios de IA. Para añadir una carrera o habilidad hay que incluirla en ambos archivos.
+
 ## Barrido nacional y empresas del exterior
 
 - **Barrido por departamentos:** cada 45 minutos recorre los 34 territorios del Servicio Público de Empleo, hasta tres consultas a la vez (`_wide` en `backend/providers/colombia.py`). El primero tarda unos minutos.

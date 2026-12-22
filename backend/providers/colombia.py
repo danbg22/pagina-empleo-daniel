@@ -22,6 +22,7 @@ import ssl
 import unicodedata
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+from .. import signals
 from ..practices import classify
 
 SOURCE = "Servicio Público de Empleo"
@@ -252,6 +253,8 @@ def _job(row: dict, today: date) -> dict | None:
         "education": _EDUCATION.get(education, education),
         "contract": {"Término indefinido": "Indefinido", "Otra": ""}.get(contract, contract),
         "experience": _experience(row.get("MESES_EXPERIENCIA_CARGO")),
+        # La descripción completa no se conserva. Solo lo que sirve para recomendar.
+        "signals": signals.read(title, description),
     }
     # El indicador PLAZA_PRACTICA solo lo diligencian algunos prestadores.
     practice = classify(title, declared=row.get("PLAZA_PRACTICA") == 1,

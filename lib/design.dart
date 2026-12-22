@@ -469,8 +469,12 @@ class JobCard extends StatelessWidget {
     required this.today,
     this.step,
     this.viewed = false,
+    this.note,
   });
   final Job job;
+
+  /// Contenido opcional sobre la ficha, como el motivo de una recomendación.
+  final Widget? note;
   final VoidCallback onOpen, toggle, compare;
   final bool selected, saved, viewed;
   final DateTime today;
@@ -487,6 +491,7 @@ class JobCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          ?note,
           if (viewed ||
               job.isPractice ||
               step != null ||

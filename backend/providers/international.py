@@ -14,7 +14,8 @@ from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-from .portales import _items, _object, _Results, _text
+from .. import signals
+from .portales import _items, _object, _plain, _Results, _text
 
 HIMALAYAS = "Himalayas"
 JOBICY = "Jobicy"
@@ -82,6 +83,7 @@ def _himalayas_job(item):
         "category": next((_text(c) for c in item.get("parentCategories") or [] if _text(c)), ""),
         "description": html.unescape(_text(item.get("excerpt")))[:600]
                        or "Consulta las funciones y los requisitos en Himalayas.",
+        "signals": signals.read(title, _plain(_text(item.get("description"))[:20000]) or _text(item.get("excerpt"))),
         **_pay(item.get("minSalary"), item.get("maxSalary"), item.get("currency"), item.get("salaryPeriod")),
     }
 
@@ -142,6 +144,7 @@ def _jobicy(fetch):
             "category": next((html.unescape(_text(c)) for c in item.get("jobIndustry") or [] if _text(c)), ""),
             "description": html.unescape(_text(item.get("jobExcerpt")))[:600]
                            or "Consulta las funciones y los requisitos en Jobicy.",
+            "signals": signals.read(title, _plain(_text(item.get("jobDescription"))[:20000])),
         }
 
 
