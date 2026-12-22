@@ -27,6 +27,7 @@ class CorporateTest(unittest.TestCase):
         row = {"title": "Analista", "isListed": True, "location": "Bogota",
                "address": {"postalAddress": {"addressCountry": "Colombia", "addressLocality": "Bogota"}},
                "publishedAt": "2026-11-03T10:00:00Z", "workplaceType": "Hybrid",
+               "descriptionPlain": "Funciones\nAnalizar indicadores financieros.",
                "jobUrl": "https://jobs.ashbyhq.com/nubank/e666b9b8-9a2e-4626-868e-df72bed12a05"}
         payload = {"jobs": [row, {**row, "isListed": False}, {**row, "address": {}},
                            {**row, "jobUrl": row["jobUrl"].replace("nubank", "otro")}]}
@@ -36,6 +37,7 @@ class CorporateTest(unittest.TestCase):
             self.assertEqual(job["published"], "2026-11-03")
             self.assertEqual(job["location"], "Bogotá")
             self.assertEqual(job["mode"], "Híbrido")
+            self.assertEqual(job["description"], row["descriptionPlain"])
             self.assertEqual(catalog.combine([job], "Nu Colombia", "Bogota")[0]["url"], row["jobUrl"])
 
     def test_tp_rejects_unrelated_forms(self):

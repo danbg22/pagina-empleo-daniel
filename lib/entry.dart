@@ -86,9 +86,14 @@ class _EntranceState extends State<Entrance> {
 
   Future<void> update() async {
     await market.search('', '');
-    while (mounted && market.loading && market.error == null) {
+    while (mounted &&
+        !inside &&
+        account.user == null &&
+        (market.loading || market.error != null)) {
       await Future<void>.delayed(const Duration(seconds: 4));
-      if (mounted) await market.search('', '', poll: true);
+      if (mounted && !inside && account.user == null) {
+        await market.search('', '', poll: true);
+      }
     }
   }
 
@@ -184,6 +189,12 @@ Widget wordmark() => Row(
   ],
 );
 
+Widget catalogInfo(BuildContext context, SearchResults market) => IconButton(
+  tooltip: 'Acerca del catálogo',
+  onPressed: () => panel(context, Coverage(market)),
+  icon: const Icon(Icons.info_outline_rounded, color: aqua, size: 23),
+);
+
 class Landing extends StatelessWidget {
   const Landing({
     super.key,
@@ -240,7 +251,7 @@ class Landing extends StatelessWidget {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 510),
           child: Text(
-            'Explora vacantes recientes y convocatorias activas de empresas. Compara condiciones y lleva el control de tus postulaciones.',
+            'Camello reúne ofertas de toda Colombia. Busca por sector o ciudad, compara y guarda vacantes. Aquí no se publican ofertas directamente. Te postulas en el sitio original.',
             style: type(
               narrow ? 15 : 18,
               FontWeight.w500,
@@ -312,13 +323,7 @@ class Landing extends StatelessWidget {
                           ),
                         ),
                         space,
-                        TextButton(
-                          onPressed: () => panel(context, Coverage(market)),
-                          child: Text(
-                            'Fuentes',
-                            style: type(14, medium, white),
-                          ),
-                        ),
+                        catalogInfo(context, market),
                         space,
                       ],
                       OutlinedButton(
@@ -353,10 +358,7 @@ class Landing extends StatelessWidget {
                           style: type(13, bold, white),
                         ),
                       ),
-                      TextButton(
-                        onPressed: () => panel(context, Coverage(market)),
-                        child: Text('Fuentes', style: type(13, bold, white)),
-                      ),
+                      catalogInfo(context, market),
                     ],
                   ),
                 ] else
@@ -382,46 +384,9 @@ class Landing extends StatelessWidget {
                   ),
                 const Divider(color: Color(0xff274148), height: 1),
                 const SizedBox(height: 26),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 24,
-                  runSpacing: 16,
-                  children: [
-                    Text(
-                      'FUENTES DEL CATÁLOGO',
-                      style: type(10, bold, dim).copyWith(letterSpacing: 1.7),
-                    ),
-                    for (final title in [
-                      'Servicio Público de Empleo',
-                      'SmartRecruiters',
-                      'Greenhouse',
-                      'Lever',
-                      'Cerrejón',
-                      'Teleperformance',
-                      'Nu Colombia',
-                      'Addi',
-                      'Rappi',
-                    ])
-                      Text(
-                        title,
-                        style: type(
-                          narrow ? 14 : 17,
-                          heavy,
-                          const Color(0xffb7d2cf),
-                        ).copyWith(letterSpacing: -.5),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 24),
                 Text(
-                  'Cobertura parcial. Confirma los requisitos y la disponibilidad en la fuente original.',
-                  style: type(12, medium, dim),
-                ),
-                gap,
-                Text(
-                  'Incluye ofertas de Computrabajo, Magneto y elempleo.com publicadas por el Servicio Público de Empleo. También puedes ampliar tu búsqueda en LinkedIn.',
-                  style: type(12, medium, dim),
+                  'Consulta la vigencia y los requisitos en la publicación original antes de postularte.',
+                  style: type(13, medium, dim),
                 ),
                 const SizedBox(height: 22),
               ],
@@ -501,7 +466,9 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
     }
     final top = cities.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final ready = !market.loading && !market.busy && market.error == null;
+    final ready =
+        market.jobs.isNotEmpty ||
+        !market.loading && !market.busy && market.error == null;
     return LayoutBuilder(
       builder: (context, b) {
         final d = math.min(b.maxWidth, b.maxHeight);
@@ -542,7 +509,7 @@ class _PulseState extends State<Pulse> with SingleTickerProviderStateMixin {
                           : 'sin conexión',
                       style: type(14 * scale, bold, dim),
                     ),
-                    if (ready && market.incomplete)
+                    if (ready && (market.loading || market.incomplete))
                       Text('Muestra parcial', style: type(11, medium, lime)),
                   ],
                 ),
@@ -759,6 +726,8 @@ class _RegistrationState extends State<Registration> {
       style: type(14, medium),
       decoration: InputDecoration(
         labelText: label,
+        filled: true,
+        fillColor: white,
         border: const OutlineInputBorder(borderRadius: smallCorners),
         enabledBorder: const OutlineInputBorder(
           borderRadius: smallCorners,
@@ -783,130 +752,159 @@ class _RegistrationState extends State<Registration> {
     final create = widget.register;
     return Scaffold(
       backgroundColor: night,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 510),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      wordmark(),
-                      TextButton.icon(
-                        onPressed: busy ? null : () => widget.switchMode(null),
-                        icon: const Icon(Icons.west_rounded, color: dim),
-                        label: Text('Volver', style: type(13, bold, white)),
-                      ),
-                    ],
-                  ),
-                  space,
-                  Surface(
-                    padding: MediaQuery.sizeOf(context).width < 500 ? 18 : 32,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-.48, -.53),
+            radius: 1.05,
+            colors: [Color(0xff166357), night],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 510),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          create ? 'Crea tu perfil' : 'Qué bueno verte',
-                          style: type(27, heavy),
-                        ),
-                        gap,
-                        Text(
-                          create
-                              ? 'Es opcional. Sirve para separar tus ofertas guardadas y tu historial si varias personas usan este equipo.'
-                              : 'Ingresa para continuar tu búsqueda.',
-                          style: type(14, medium, muted),
-                        ),
-                        if (widget.account.storage == 'Local') ...[
-                          gap,
-                          Text(
-                            'Modo local · El perfil se guarda solo en este equipo.',
-                            style: type(12, bold, teal),
-                          ),
-                        ],
-                        space,
-                        if (create)
-                          field('Nombre completo', name, TextInputType.name),
-                        field(
-                          'Correo electrónico',
-                          email,
-                          TextInputType.emailAddress,
-                        ),
-                        if (create)
-                          field(
-                            'Cédula de ciudadanía',
-                            cc,
-                            TextInputType.number,
-                          ),
-                        field(
-                          create
-                              ? 'Contraseña · mínimo 12 caracteres'
-                              : 'Contraseña',
-                          password,
-                          TextInputType.visiblePassword,
-                          secret: true,
-                        ),
-                        if (create) ...[
-                          Text(
-                            'Usamos una huella protegida de la cédula para evitar duplicados. No conservamos el número ni comprobamos tu identidad ante la Registraduría.',
-                            style: type(12, medium, muted),
-                          ),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: consent,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            title: Text(
-                              'Autorizo guardar mi perfil y el historial de ofertas abiertas para personalizar la búsqueda.',
-                              style: type(12.5, medium),
-                            ),
-                            onChanged: busy
-                                ? null
-                                : (v) => setState(() => consent = v == true),
-                          ),
-                          gap,
-                        ],
-                        if (error.isNotEmpty) ...[
-                          Text(
-                            error,
-                            style: type(13, bold, Colors.red.shade800),
-                          ),
-                          gap,
-                        ],
-                        FilledButton(
-                          onPressed: busy ? null : send,
-                          child: Text(
-                            busy
-                                ? 'Un momento…'
-                                : create
-                                ? 'Crear perfil'
-                                : 'Ingresar a Camello',
-                          ),
-                        ),
-                        gap,
-                        TextButton(
+                        wordmark(),
+                        TextButton.icon(
                           onPressed: busy
                               ? null
-                              : () {
-                                  setState(() {
-                                    error = '';
-                                    password.clear();
-                                    cc.clear();
-                                  });
-                                  widget.switchMode(!create);
-                                },
-                          child: Text(
-                            create
-                                ? 'Ya tengo cuenta · Iniciar sesión'
-                                : 'Crear una cuenta',
-                          ),
+                              : () => widget.switchMode(null),
+                          icon: const Icon(Icons.west_rounded, color: dim),
+                          label: Text('Volver', style: type(13, bold, white)),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                    space,
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(26),
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xffd7f5ea), white, Color(0xffe6efee)],
+                        ),
+                        border: Border.all(color: white),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x55001519),
+                            blurRadius: 48,
+                            offset: Offset(0, 18),
+                          ),
+                        ],
+                      ),
+                      padding: EdgeInsets.all(
+                        MediaQuery.sizeOf(context).width < 500 ? 18 : 32,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            create ? 'Crea tu perfil' : 'Qué bueno verte',
+                            style: type(27, heavy),
+                          ),
+                          gap,
+                          Text(
+                            create
+                                ? 'Es opcional. Sirve para separar tus ofertas guardadas y tu historial si varias personas usan este equipo.'
+                                : 'Ingresa para continuar tu búsqueda.',
+                            style: type(14, medium, muted),
+                          ),
+                          if (widget.account.storage == 'Local') ...[
+                            gap,
+                            Text(
+                              'Modo local · El perfil se guarda solo en este equipo.',
+                              style: type(12, bold, teal),
+                            ),
+                          ],
+                          space,
+                          if (create)
+                            field('Nombre completo', name, TextInputType.name),
+                          field(
+                            'Correo electrónico',
+                            email,
+                            TextInputType.emailAddress,
+                          ),
+                          if (create)
+                            field(
+                              'Cédula de ciudadanía',
+                              cc,
+                              TextInputType.number,
+                            ),
+                          field(
+                            create
+                                ? 'Contraseña · mínimo 12 caracteres'
+                                : 'Contraseña',
+                            password,
+                            TextInputType.visiblePassword,
+                            secret: true,
+                          ),
+                          if (create) ...[
+                            Text(
+                              'Usamos una huella protegida de la cédula para evitar duplicados. No conservamos el número ni comprobamos tu identidad ante la Registraduría.',
+                              style: type(12, medium, muted),
+                            ),
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: consent,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: Text(
+                                'Autorizo guardar mi perfil y el historial de ofertas abiertas para personalizar la búsqueda.',
+                                style: type(12.5, medium),
+                              ),
+                              onChanged: busy
+                                  ? null
+                                  : (v) => setState(() => consent = v == true),
+                            ),
+                            gap,
+                          ],
+                          if (error.isNotEmpty) ...[
+                            Text(
+                              error,
+                              style: type(13, bold, Colors.red.shade800),
+                            ),
+                            gap,
+                          ],
+                          FilledButton(
+                            onPressed: busy ? null : send,
+                            child: Text(
+                              busy
+                                  ? 'Un momento…'
+                                  : create
+                                  ? 'Crear perfil'
+                                  : 'Ingresar a Camello',
+                            ),
+                          ),
+                          gap,
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    setState(() {
+                                      error = '';
+                                      password.clear();
+                                      cc.clear();
+                                    });
+                                    widget.switchMode(!create);
+                                  },
+                            child: Text(
+                              create
+                                  ? 'Ya tengo cuenta · Iniciar sesión'
+                                  : 'Crear una cuenta',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

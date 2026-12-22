@@ -252,10 +252,11 @@ class Job {
 
   bool expired(DateTime today) => expires?.isBefore(today) ?? false;
   String age(DateTime today) {
-    if (published == null)
+    if (published == null) {
       return data['activeListing'] == true
           ? 'Convocatoria activa · sin fecha'
           : 'Sin fecha';
+    }
     final days = today.difference(published!).inDays;
     if (days < 0) return dateLabel(published!);
     if (days == 0) return 'Hoy';
@@ -328,12 +329,17 @@ class JobApi {
   Future<Json> get(String path, [Map<String, String>? args]) async {
     final response = await http
         .get(Uri.base.resolve(path).replace(queryParameters: args))
-        .timeout(const Duration(seconds: 22));
+        .timeout(Duration(seconds: args?['practices'] == '1' ? 35 : 22));
     if (response.statusCode != 200) {
       throw Exception(
         response.statusCode == 400
             ? 'Revisa el texto de la búsqueda. Usa letras, números y signos comunes.'
             : 'No se pudo consultar el servidor. Inténtalo de nuevo.',
+      );
+    }
+    if (response.headers['content-type']?.contains('text/html') == true) {
+      throw Exception(
+        'Este sitio no tiene conexión con el catálogo. Abre Camello desde el servidor de la aplicación.',
       );
     }
     return jsonDecode(utf8.decode(response.bodyBytes)) as Json;
@@ -357,9 +363,38 @@ class SearchResults extends ChangeNotifier {
 
   /// Hay un barrido largo en marcha: seguirán llegando ofertas.
   bool get growing => sources.any((e) => e['status'] == 'updating');
+  bool _polling = false;
   int _request = 0, page = 1;
   int refreshSeconds = 300, total = 0;
   String version = '';
+  List<Job> _catalog = const [];
+  DateTime? _loaded;
+
+  // Solo anticipa resultados recientes. El servidor decide la lista definitiva.
+  List<Job> _preview() {
+    if (_loaded == null ||
+        DateTime.now().difference(_loaded!).inSeconds >= refreshSeconds) {
+      return [];
+    }
+    final words = fold(
+      query,
+    ).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final place = switch (fold(city)) {
+      'colombia' => '',
+      'bogota dc' || 'bogota d.c.' || 'bogota, d.c.' => 'bogota',
+      final other => other,
+    };
+    return _catalog.where((job) {
+      if (practices && !job.isPractice || job.expired(today)) return false;
+      if (place.isNotEmpty && !fold(job.city).contains(place)) return false;
+      if (words.isEmpty) return true;
+      final text = fold(
+        '${job.title} ${job.company} ${job.portal} ${job.field("category")}',
+      );
+      return words.every(text.contains);
+    }).toList();
+  }
+
   bool get loading => sources.any((e) => e['status'] == 'loading');
   bool get incomplete =>
       sources.any((e) => !['ok', 'loading', 'updating'].contains(e['status']));
@@ -367,6 +402,8 @@ class SearchResults extends ChangeNotifier {
   /// Aprovecha el catálogo que ya descargó la portada.
   void adopt(SearchResults other) {
     jobs = other.jobs;
+    _catalog = other._catalog;
+    _loaded = other._loaded;
     sources = other.sources;
     today = other.today;
     version = other.version;
@@ -388,7 +425,7 @@ class SearchResults extends ChangeNotifier {
     bool append = false,
     bool poll = false,
   }) async {
-    if (poll && (busy || page > 1)) return;
+    if (poll && (busy || _polling || page > 1)) return;
     if (append && (busy || !more)) return;
     final request = ++_request;
     final target = append ? page + 1 : 1;
@@ -396,23 +433,30 @@ class SearchResults extends ChangeNotifier {
       query = term.trim();
       city = place.trim();
       this.practices = practices ?? this.practices;
-      jobs = [];
+      version = '';
+      jobs = _preview();
+      total = jobs.length;
       warning = null;
       more = false;
       page = 1;
     }
+    _polling = poll;
     busy = !poll;
-    error = null;
-    notifyListeners();
+    if (!poll) {
+      error = null;
+      notifyListeners();
+    }
     try {
       final result = await api.get('/api/jobs', {
         'q': query,
         'city': city,
         'page': '$target',
         if (this.practices) 'practices': '1',
-        if (poll && version.isNotEmpty) 'known': version,
+        if (poll && version.isNotEmpty && warning == null) 'known': version,
       });
-      if (request != _request || result['unchanged'] == true) return;
+      if (request != _request) return;
+      error = null;
+      if (result['unchanged'] == true) return;
       version = result['version'] as String? ?? '';
       total = result['total'] as int? ?? 0;
       sources = (result['sources'] as List).cast<Json>();
@@ -425,6 +469,10 @@ class SearchResults extends ChangeNotifier {
         jobs.addAll(found.where((job) => ids.add(job.id)));
       } else {
         jobs = found.toList();
+        if (query.isEmpty && city.isEmpty && !this.practices) {
+          _catalog = List.of(jobs);
+          _loaded = DateTime.now();
+        }
       }
       if (warning == null) page = target;
       more = result['more'] == true || (append && warning != null);
@@ -435,6 +483,7 @@ class SearchResults extends ChangeNotifier {
           : 'No pudimos conectar con el catálogo. Revisa la conexión y vuelve a intentar.';
     } finally {
       if (request == _request) {
+        _polling = false;
         busy = false;
         notifyListeners();
       }
@@ -452,6 +501,16 @@ class Notebook {
   final steps = <String, String>{};
   final searches = <Json>[];
   final views = <String>{};
+  final history = <String, Job>{};
+  static const historyLimit = 100;
+
+  void recordView(Job job) {
+    views.add(job.id);
+    history.remove(job.id);
+    history[job.id] = job;
+    if (history.length > historyLimit) history.remove(history.keys.first);
+  }
+
   static const key = 'camello.v1';
 
   Future<bool> restore() async {
@@ -460,11 +519,15 @@ class Notebook {
       final text = prefs.getString(localKey);
       if (text == null) return true;
       final json = jsonDecode(text) as Json;
-      for (final group in ['saved', 'applied']) {
-        for (final row in (json[group] as List).cast<Json>()) {
+      for (final group in ['saved', 'applied', 'history']) {
+        for (final row in (json[group] as List? ?? []).cast<Json>()) {
           final job = Job(row);
           if (job.links.isNotEmpty) {
-            (group == 'saved' ? saved : applied)[job.id] = job;
+            if (group == 'history') {
+              recordView(job);
+            } else {
+              (group == 'saved' ? saved : applied)[job.id] = job;
+            }
           }
         }
       }
@@ -490,6 +553,7 @@ class Notebook {
     final known = searches.map(jsonEncode).toSet();
     searches.addAll(other.searches.where((e) => known.add(jsonEncode(e))));
     views.addAll(other.views);
+    other.history.values.forEach(recordView);
   }
 
   void saveJob(Job job) {
@@ -517,6 +581,16 @@ class Notebook {
           'steps': steps,
           'searches': searches,
           'views': views.toList(),
+          // Limita el tamaño de las fichas que solo devolvió la búsqueda.
+          'history': [
+            for (final job in history.values)
+              {
+                ...job.data,
+                if (job.field('description').length > 1000 &&
+                    job.field('source') != 'Servicio Público de Empleo')
+                  'description': '',
+              },
+          ],
         }),
       );
     } catch (_) {

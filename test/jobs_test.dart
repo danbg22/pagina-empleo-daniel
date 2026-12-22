@@ -93,6 +93,27 @@ void main() {
       expect(state.today, today);
     });
 
+    test(
+      'anticipa coincidencias locales y las conserva al perder conexión',
+      () async {
+        final initial = state.search('', '');
+        api.responses.first.complete(result(['1']));
+        await initial;
+        final request = state.search('datos', 'Medellin');
+        expect(state.busy, isTrue);
+        expect(state.jobs.single.id, '1');
+        api.responses.last.completeError(TimeoutException('fallo'));
+        await request;
+        expect(state.error, isNotNull);
+        expect(state.jobs.single.id, '1');
+        final different = state.search('medico', '');
+        expect(state.jobs, isEmpty);
+        api.responses.last.complete(result(['2']));
+        await different;
+        expect(state.jobs.single.id, '2');
+      },
+    );
+
     test('un error anterior no detiene la búsqueda vigente', () async {
       final old = state.search('Arquitectura', '');
       final current = state.search('Ventas', '');
@@ -127,6 +148,16 @@ void main() {
         expect(api.requests, hasLength(2));
       },
     );
+
+    test('un sondeo lento termina antes de iniciar el siguiente', () async {
+      await firstPage();
+      final slow = state.search('', '', poll: true);
+      await state.search('', '', poll: true);
+      expect(api.requests, hasLength(2));
+      api.responses.last.complete(result(['3']));
+      await slow;
+      expect(state.jobs.single.id, '3');
+    });
 
     test('el sondeo respeta cargas en curso y páginas ya añadidas', () async {
       await firstPage();
@@ -439,6 +470,29 @@ void main() {
         notebook.track(job, '');
         expect(notebook.applied, isEmpty);
         expect(notebook.steps, isEmpty);
+      },
+    );
+
+    test(
+      'el historial conserva el orden y evita duplicados al reabrir',
+      () async {
+        final book = Notebook()
+          ..recordView(Job(vacancy('1')))
+          ..recordView(Job(vacancy('2')))
+          ..recordView(Job(vacancy('1')));
+        expect(await book.store(), isTrue);
+        final restored = Notebook();
+        expect(await restored.restore(), isTrue);
+        expect(restored.history.keys.toList(), ['2', '1']);
+        expect(restored.views, {'1', '2'});
+        final profile = Notebook('ana')..merge(restored);
+        expect(profile.history.keys.toList(), ['2', '1']);
+        for (var i = 3; i <= Notebook.historyLimit + 2; i++) {
+          profile.recordView(Job(vacancy('$i')));
+        }
+        expect(profile.history.length, Notebook.historyLimit);
+        expect(profile.history.keys.first, '3');
+        expect(profile.views.contains('1'), isTrue);
       },
     );
 

@@ -42,7 +42,7 @@ Este entorno sirve para desarrollar y probar Camello. Para mantener un catálogo
 
 El filtro **Prácticas** reúne las plazas que el Servicio Público de Empleo declara como práctica (`PLAZA_PRACTICA`) y las que se reconocen por su título o descripción (`backend/practices.py`). El barrido periódico consulta además «contrato de aprendizaje», «etapa productiva», «practicante» y «pasante». Con el filtro activo, `/api/jobs?practices=1` busca prácticas por cargo y ciudad. Estas ofertas se conservan hasta 60 días desde su publicación mientras sigan vigentes en la fuente. Las demás se muestran durante 30 días.
 
-El perfil es opcional. Sin perfil, los guardados, el historial y las búsquedas quedan en el navegador. Al crear uno, se copian a la cuenta.
+El perfil es opcional. El navegador conserva los guardados, las búsquedas y el historial de las últimas 100 ofertas abiertas. Al ingresar se transfieren al espacio local de la cuenta. Las búsquedas guardadas se encuentran en Guardados. El historial muestra primero la oferta vista más recientemente.
 
 ## Barrido nacional y empresas del exterior
 
@@ -50,17 +50,19 @@ El perfil es opcional. Sin perfil, los guardados, el historial y las búsquedas 
 - **Carteleras de empresas del exterior con puestos en Colombia:** Greenhouse, Ashby, SmartRecruiters y Lever. Para añadir una empresa, agrega su identificador en `backend/providers/portales.py` o `corporate.py` y su origen en `US_COMPANIES` o `FOREIGN_COMPANIES` (`backend/catalog.py`).
 - **Empleo remoto:** Himalayas (cada seis horas) y Jobicy (cada hora). Sus condiciones exigen citar la fuente, conservar el enlace original y no reenviar las ofertas a otros agregadores.
 
+Cuando cambia la consulta, el navegador anticipa coincidencias del catálogo de los últimos cinco minutos. La respuesta del servidor sustituye esa vista previa. Si falla la búsqueda externa, se siguen mostrando las coincidencias del catálogo vigente y un aviso. Se descartan fichas anónimas que solo indican el cargo, sin ubicación concreta, condiciones, requisitos ni descripción útil.
+
 La lista viaja sin descripciones cuando hay más de 500 ofertas. El navegador las pide al abrir cada una y solo vuelve a descargar el catálogo si cambió.
 
 ## Catálogo de empleo
 
-El backend incorpora hasta cuatro páginas nacionales y cuatro de cada prestador seleccionado (Computrabajo, Magneto y elempleo.com) mediante el Servicio Público de Empleo. También consulta carteleras de SmartRecruiters, Greenhouse y Lever. El ciclo se repite cada cinco minutos tras completar la consulta anterior. El navegador consulta el catálogo cada 30 segundos mientras se visualiza la primera página.
+El backend incorpora hasta cuatro páginas nacionales y cuatro de cada prestador seleccionado (Computrabajo, Magneto y elempleo.com) mediante el Servicio Público de Empleo. También consulta carteleras de SmartRecruiters, Greenhouse y Lever. El ciclo principal busca novedades cada cinco minutos. Las carteleras de SmartRecruiters, Greenhouse, Lever y Ashby se consultan cada 15 minutos. El navegador consulta el catálogo cada 30 segundos mientras se visualiza la primera página.
 
 También consulta directamente las páginas oficiales de Cerrejón, Teleperformance y Rappi, y las carteleras públicas de Nu Colombia, Addi, SugarAI, Sokin y Pebl mediante Ashby. Estas convocatorias se mantienen mientras sigan publicadas y, si anuncian un plazo, hasta su vencimiento. Cuando el empleador no informa la fecha de publicación se muestran como activas sin fecha. Los filtros de fecha siguen permitiendo buscar solamente ofertas recientes.
 
-Para incorporar vacantes directamente desde un proveedor con autorización de redistribución, configura una exportación JSON privada mediante `CAMELLO_LINKEDIN_FEED`, `CAMELLO_COMPUTRABAJO_FEED`, `CAMELLO_MAGNETO_FEED` o `CAMELLO_ELEMPLEO_FEED`. Cada variable apunta a un archivo fuera del repositorio, que debe reemplazarse por el proveedor al actualizarse. El servidor admite exportaciones de hasta 10 MiB y con menos de 15 minutos de antigüedad. Cada objeto debe incluir `country: "CO"`, `title`, `company`, `location`, `published` (fecha ISO), `url` (ficha original), y los campos opcionales `expires`, `mode`, `contract`, `experience`, `education`, `category`, `salaryMin`, `salaryMax`, `currency` y `description`. Los importadores validan los enlaces y aplican el filtro de siete días y la eliminación de duplicados. Los archivos y credenciales se mantienen fuera de Git.
+Para incorporar vacantes directamente desde un proveedor con autorización de redistribución, configura una exportación JSON privada mediante `CAMELLO_LINKEDIN_FEED`, `CAMELLO_COMPUTRABAJO_FEED`, `CAMELLO_MAGNETO_FEED` o `CAMELLO_ELEMPLEO_FEED`. Cada variable apunta a un archivo fuera del repositorio, que debe reemplazarse por el proveedor al actualizarse. El servidor admite exportaciones de hasta 10 MiB y con menos de 15 minutos de antigüedad. Cada objeto debe incluir `country: "CO"`, `title`, `company`, `location`, `published` (fecha ISO), `url` (ficha original), y los campos opcionales `expires`, `mode`, `contract`, `experience`, `education`, `category`, `salaryMin`, `salaryMax`, `currency` y `description`. Los importadores validan los enlaces y aplican el filtro de vigencia y la eliminación de duplicados. Los archivos y credenciales se mantienen fuera de Git.
 
-LinkedIn aparece como búsqueda externa hasta disponer de una exportación autorizada. La cobertura del catálogo depende de los datos disponibles en los prestadores y las carteleras.
+La integración de LinkedIn requiere una exportación autorizada. La cobertura del catálogo depende de los datos disponibles en los prestadores y las carteleras.
 
 Pruebas del backend:
 

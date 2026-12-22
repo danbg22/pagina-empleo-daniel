@@ -82,26 +82,31 @@ class Surface extends StatelessWidget {
     this.onTap,
     this.padding = 20,
     this.selected = false,
+    this.viewed = false,
   });
   final Widget child;
   final VoidCallback? onTap;
   final double padding;
-  final bool selected;
+  final bool selected, viewed;
 
   @override
   Widget build(BuildContext context) => Material(
-    color: white,
+    color: viewed ? const Color(0xffedf5ff) : white,
     clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
       borderRadius: corners,
       side: BorderSide(
-        color: selected ? teal : border,
+        color: selected
+            ? teal
+            : viewed
+            ? const Color(0xffbccfea)
+            : border,
         width: selected ? 1.5 : 1,
       ),
     ),
     child: InkWell(
       onTap: onTap,
-      hoverColor: const Color(0xfff9fdfc),
+      hoverColor: const Color(0x09007869),
       child: Padding(padding: EdgeInsets.all(padding), child: child),
     ),
   );
@@ -324,10 +329,11 @@ class JobCard extends StatelessWidget {
     required this.selected,
     required this.today,
     this.step,
+    this.viewed = false,
   });
   final Job job;
   final VoidCallback onOpen, toggle, compare;
-  final bool selected, saved;
+  final bool selected, saved, viewed;
   final DateTime today;
   final String? step;
   @override
@@ -338,10 +344,12 @@ class JobCard extends StatelessWidget {
       padding: small ? 16 : 22,
       onTap: onOpen,
       selected: selected,
+      viewed: viewed,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (job.isPractice ||
+          if (viewed ||
+              job.isPractice ||
               step != null ||
               job.field('origin').isNotEmpty) ...[
             Wrap(
@@ -356,6 +364,12 @@ class JobCard extends StatelessWidget {
                     job.field('origin') == 'Estados Unidos'
                         ? 'Empresa de EE. UU.'
                         : 'Empresa internacional',
+                    highlight: true,
+                  ),
+                if (viewed)
+                  const Fact(
+                    Icons.visibility_outlined,
+                    'Vista',
                     highlight: true,
                   ),
                 if (step != null)

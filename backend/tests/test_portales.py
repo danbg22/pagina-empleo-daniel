@@ -93,6 +93,22 @@ class SmartRecruitersTest(unittest.TestCase):
 
 
 class OtherPortalTest(unittest.TestCase):
+    def test_greenhouse_prefers_colombia_and_excludes_foreign_local_roles(self):
+        def fetch(url):
+            locations = {
+                "okx": ["Remote Roles - LATAM", "Mexico City - LATAM", "Brazil"],
+                "binance": ["Argentina; Colombia; Mexico; Peru", "LATAM; Colombia (Remote)", "Argentina; Peru"],
+            }.get(url.split("/")[-2], [])
+            return encoded({"jobs": [
+                {"title": "Analista", "internal_job_id": 42, "id": n, "location": {"name": location}}
+                for n, location in enumerate(locations, 1)
+            ]})
+
+        rows = SOURCES["Greenhouse"](fetch)
+        self.assertCountEqual([(row["company"], row["location"]) for row in rows], [
+            ("Binance", "Colombia"), ("Binance", "Colombia"), ("OKX", "Remoto · Latinoamérica"),
+        ])
+
     def test_greenhouse_html_and_geographic_scope(self):
         item = {
             "id": 456, "internal_job_id": 42, "title": "Asesor — Hybrid",

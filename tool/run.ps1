@@ -18,7 +18,17 @@ if (-not $flutter) {
     }
 }
 & $flutter pub get --enforce-lockfile
-if ($LASTEXITCODE -ne 0) { throw 'Usa Flutter 3.47.7 para resolver las dependencias fijadas.' }
+$resolved = $LASTEXITCODE
+# El IDE puede haber resuelto el archivo local con su propio SDK.
+$ideFlutter = Join-Path $env:USERPROFILE 'flutter\bin\flutter.bat'
+if ($resolved -eq 65 -and -not $env:CAMELLO_FLUTTER -and
+    $flutter -ne $ideFlutter -and (Test-Path $ideFlutter)) {
+    Write-Host 'Probando el Flutter local sin modificar pubspec.lock...'
+    $flutter = $ideFlutter
+    & $flutter pub get --enforce-lockfile
+    $resolved = $LASTEXITCODE
+}
+if ($resolved -ne 0) { throw 'Revisa pubspec.lock y la version de Flutter indicada en CAMELLO_FLUTTER.' }
 & $flutter build web --no-web-resources-cdn --csp --no-wasm-dry-run --no-pub
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar Flutter Web.' }
 

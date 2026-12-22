@@ -80,6 +80,17 @@ class FetchTest(unittest.TestCase):
 
 
 class ListingsTest(FixedDateTest):
+    def test_omit_only_anonymous_empty_listings(self):
+        base = spe(title="Abogado", location="Colombia", company="Empresa confidencial",
+                   salaryLabel="A convenir", description="Consulta las funciones y los requisitos completos en el portal.")
+        self.assertEqual(catalog.prepare(SPE, [base]), [])
+        for field, value in (("company", "Bufete SAS"), ("salaryLabel", "Mayor de $4.000.000"),
+                             ("contract", "Indefinido"), ("location", "Cali"), ("mode", "Remoto"),
+                             ("description", "Litigios laborales"), ("experience", "2 años")):
+            with self.subTest(field=field):
+                self.assertTrue(catalog.prepare(SPE, [{**base, field: value}]))
+
+
     def test_filters_invalid_entries_without_losing_good_rows(self):
         rows = [
             None, {}, vacancy(title=""), vacancy(company="   "), vacancy(location=None),
@@ -336,6 +347,13 @@ class CatalogTest(FixedDateTest):
         self.assertFalse(self.catalog.search(city="Bogotá", page=20)["more"])
         search.return_value = []
         self.assertFalse(self.catalog.search(city="Bogotá", page=2)["more"])
+
+    @patch("backend.catalog.colombia.search", side_effect=TimeoutError())
+    def test_search_timeout_keeps_current_national_snapshot(self, _):
+        self.catalog.sources[SPE] = (catalog.prepare(SPE, [spe()]), catalog.time.time(), "ok")
+        result = self.catalog.search("redes")
+        self.assertTrue(result["warning"])
+        self.assertEqual(result["total"], 1)
 
     @patch("backend.catalog.colombia.search")
     def test_provider_failures_warn_instead_of_reporting_an_empty_search(self, search):

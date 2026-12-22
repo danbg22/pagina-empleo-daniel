@@ -110,7 +110,8 @@ def _ashby(fetch, source):
                "category": _text(job.get("department")),
                "mode": {"Hybrid": "Híbrido", "Remote": "Remoto", "OnSite": "Presencial"}.get(job.get("workplaceType"), ""),
                "contract": {"FullTime": "Tiempo completo", "PartTime": "Medio tiempo", "Intern": "Prácticas", "Temporary": "Temporal"}.get(job.get("employmentType"), ""),
-               "description": "Consulta las funciones y los requisitos en la cartelera oficial de la empresa."}
+               "description": _text(job.get("descriptionPlain"))[:6000]
+                              or "Consulta las funciones y los requisitos en la cartelera oficial de la empresa."}
 
 
 def _rappi(fetch):

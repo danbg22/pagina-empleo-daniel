@@ -20,17 +20,22 @@ _SMART = (
     "Accor", "AccorHotel", "Genfar", "AbbVie", "DrReddysLaboratoriesLimited",
     "AlpadiaLanguageSchoolsSA", "Coface",
     "Veolia", "NielsenIQ", "Experian", "Endava", "Eurofins",
+    "SyngentaGroup", "Continental", "TurnerTownsend", "AveryDennison",
 )
 _GREENHOUSE = {
     "cobre": "Cobre", "clara": "Clara", "sezzle": "Sezzle", "twilio": "Twilio", "cloudbeds": "Cloudbeds",
     "wizeline": "Wizeline", "airbnb": "Airbnb", "datadog": "Datadog", "hubspotjobs": "HubSpot",
     "five9": "Five9", "cookunity": "CookUnity", "freshprints": "Fresh Prints", "verkada": "Verkada",
     "netskope": "Netskope", "alarmcom": "Alarm.com", "vtex": "VTEX",
+    "binance": "Binance", "okx": "OKX",
 }
 # Estas carteleras son globales y pesadas. Se consultan sin las descripciones.
 _LIGHT = {"twilio", "cloudbeds", "wizeline", "airbnb", "datadog", "hubspotjobs", "five9", "cookunity",
-          "verkada", "netskope", "alarmcom", "vtex"}
-_LEVER = {"immiland-canada-inc": "Immiland Canada", "caseware": "Caseware", "aleph": "Aleph"}
+          "verkada", "netskope", "alarmcom", "vtex", "binance", "okx"}
+_LEVER = {
+    "immiland-canada-inc": "Immiland Canada", "caseware": "Caseware", "aleph": "Aleph",
+    "payjoy": "PayJoy", "yuno": "Yuno", "ciandt": "CI&T", "provectus": "Provectus",
+}
 _SMART_BASE = "https://api.smartrecruiters.com/v1/companies"
 _SMART_LINK = re.compile(r"https://jobs\.smartrecruiters\.com/([A-Za-z0-9]+)/([0-9]{1,20})")
 _LEVELS = {
@@ -215,20 +220,23 @@ def smart_detail(fetch, url):
 
 
 def _greenhouse_city(location):
-    places = sorted(location.split(";"), key=lambda place: "latin" in place.casefold() or "latam" in place.casefold())
-    for place in places:
+    # Una región en el nombre del equipo (p. ej. "Mexico City - LATAM")
+    # no equivale a una ubicación abierta a toda Latinoamérica.
+    regional = False
+    for place in location.split(";"):
         if re.search(r"\bbogot[aá]\b", place, re.I):
             return "Bogotá"
         if re.search(r"\bmedell[ií]n\b", place, re.I):
             return "Medellín"
-        if re.search(r"\b(?:latam|latin america|latinoam[eé]rica)\b", place, re.I):
-            return "Remoto · Latinoamérica"
         if re.search(r"\bcolombia\b", place, re.I):
             city = place.split("/")[0].split(",")[0].strip()
             if re.search(r"\b(remote|remoto|hybrid|híbrido)\b", city, re.I):
                 return "Colombia"
             return _city(city)
-    return ""
+        if re.fullmatch(r"(?:remote(?: roles)?[\s-]+)?(?:latam|latin america|latinoam[eé]rica)"
+                        r"(?:[\s-]+\(?remote\)?)?", place.strip(), re.I):
+            regional = True
+    return "Remoto · Latinoamérica" if regional else ""
 
 
 def _greenhouse(fetch, board):

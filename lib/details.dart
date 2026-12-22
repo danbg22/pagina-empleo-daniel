@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'design.dart';
 import 'jobs.dart';
-import 'portals.dart';
 
 void notice(BuildContext context, String text, {SnackBarAction? action}) {
   ScaffoldMessenger.of(context)
@@ -129,16 +128,6 @@ class _DetailsState extends State<Details> {
     final expired = j.expired(widget.today);
     final links = j.links;
     final current = book.steps[j.id];
-    final fields = {
-      'Modalidad': j.field('mode'),
-      'Contrato o jornada': j.field('contract'),
-      'Experiencia': j.experienceLabel,
-      'Estudios': j.field('education'),
-      'Área': j.field('category'),
-      'Origen de la empresa': j.field('origin'),
-      'Publicación': j.published == null ? '' : dateLabel(j.published!),
-      'Fecha de cierre': j.expires == null ? '' : dateLabel(j.expires!),
-    };
     return Padding(
       padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 17 : 26),
       child: Column(
@@ -152,21 +141,11 @@ class _DetailsState extends State<Details> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      PortalBadge(j.portal),
-                      Text(j.age(widget.today), style: type(13, medium, muted)),
-                      if (j.portal != j.field('source'))
-                        Text(
-                          'Vía ${j.field("source")}',
-                          style: type(12, medium, muted),
-                        ),
-                      if (expired)
-                        const Fact(Icons.event_busy_outlined, 'Vencida'),
-                    ],
+                  _OfferHeader(
+                    j,
+                    widget.today,
+                    book.saved.containsKey(j.id),
+                    () => change(() => book.saveJob(j)),
                   ),
                   space,
                   if (j.isPractice) ...[
@@ -176,114 +155,44 @@ class _DetailsState extends State<Details> {
                     ),
                     space,
                   ],
-                  JobSummary(
-                    j,
-                    saved: book.saved.containsKey(j.id),
-                    toggle: () => change(() => book.saveJob(j)),
-                    expanded: true,
-                  ),
+                  _Conditions(j),
+                  line,
                   space,
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: j.salaryMin != null ? mint : paper,
-                      borderRadius: corners,
-                      border: Border.all(
-                        color: j.salaryMin != null
-                            ? const Color(0xffb0dfce)
-                            : border,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.payments_outlined,
-                          size: 28,
-                          color: teal,
-                        ),
-                        space,
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Salario mensual',
-                                style: type(12, medium, muted),
-                              ),
-                              Text(
-                                j.salary,
-                                style: type(
-                                  24,
-                                  heavy,
-                                  j.salaryMin != null ? teal : ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  space,
-                  Text('Lo que debes saber', style: type(17, heavy)),
-                  gap,
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final tileWidth = constraints.maxWidth < 310
-                          ? constraints.maxWidth
-                          : (constraints.maxWidth - 10) / 2;
-                      return Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          for (final e in fields.entries)
-                            if (e.value.isNotEmpty)
-                              Container(
-                                width: tileWidth,
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: paper,
-                                  borderRadius: smallCorners,
-                                  border: Border.all(color: border),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(e.key, style: type(12, medium, muted)),
-                                    const SizedBox(height: 4),
-                                    Text(e.value, style: type(14, bold)),
-                                  ],
-                                ),
-                              ),
-                        ],
-                      );
-                    },
-                  ),
-                  space,
-                  Text('Sobre el empleo', style: type(16, bold)),
+                  Text('Sobre el empleo', style: type(17, heavy)),
                   gap,
                   FutureBuilder<Json>(
                     future: info,
-                    builder: (context, snapshot) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (snapshot.connectionState == ConnectionState.waiting)
-                          const LinearProgressIndicator(),
-                        SelectableText(
-                          snapshot.data?['description'] as String? ??
-                              j.field('description'),
-                          style: type(
-                            14,
-                            FontWeight.w500,
-                          ).copyWith(height: 1.65),
-                        ),
-                        if (snapshot.hasError)
-                          Text(
-                            'No pudimos ampliar esta ficha. Verifica los requisitos en el portal.',
-                            style: type(13, medium, muted),
-                          ),
-                      ],
-                    ),
+                    builder: (context, snapshot) {
+                      final detailed =
+                          (snapshot.data?['description'] as String?)?.trim() ??
+                          '';
+                      final description = detailed.isEmpty
+                          ? j.field('description').trim()
+                          : detailed;
+                      final waiting =
+                          snapshot.connectionState == ConnectionState.waiting;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (waiting) const LinearProgressIndicator(),
+                          if (description.isNotEmpty)
+                            SelectableText(
+                              description,
+                              style: type(
+                                14.5,
+                                FontWeight.w500,
+                              ).copyWith(height: 1.65),
+                            )
+                          else if (!waiting)
+                            Text(
+                              snapshot.hasError
+                                  ? 'No pudimos cargar la descripción. Consulta los requisitos en la publicación original.'
+                                  : 'La oferta no incluye una descripción adicional.',
+                              style: type(14, medium, muted),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                   space,
                   if (j.field('evidence').isNotEmpty) ...[
@@ -318,7 +227,7 @@ class _DetailsState extends State<Details> {
                   Text('Mi postulación', style: type(16, bold)),
                   gap,
                   Text(
-                    'Registra tu avance después de postularte en el portal. Solo se guarda en este navegador.',
+                    'Postúlate en el portal original y marca aquí en qué etapa vas.',
                     style: type(13, medium, muted),
                   ),
                   gap,
@@ -354,6 +263,12 @@ class _DetailsState extends State<Details> {
                       ),
                     ),
                   space,
+                  if (j.portal != j.field('source') &&
+                      j.field('source').isNotEmpty)
+                    Text(
+                      'Recopilada vía ${j.field("source")}',
+                      style: type(12, medium, muted),
+                    ),
                   for (final link in links.skip(1))
                     TextButton.icon(
                       onPressed: expired ? null : () => apply(link),
@@ -361,7 +276,7 @@ class _DetailsState extends State<Details> {
                       label: Text('También en ${link["publisher"]}'),
                     ),
                   Text(
-                    'Comprueba la vigencia en la fuente. Nunca pagues para participar en una selección.',
+                    'Nunca pagues por participar en un proceso de selección.',
                     style: type(12.5, medium, muted),
                   ),
                 ],
@@ -406,121 +321,199 @@ class _DetailsState extends State<Details> {
   }
 }
 
-class Coverage extends StatelessWidget {
-  const Coverage(this.results, {super.key});
-  final SearchResults results;
+class _OfferHeader extends StatelessWidget {
+  const _OfferHeader(this.job, this.today, this.saved, this.toggle);
+  final Job job;
+  final DateTime today;
+  final bool saved;
+  final VoidCallback toggle;
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: results,
-    builder: (context, _) {
-      final links = portalLinks(results.query, results.city);
-      const status = {
-        'error': 'Sin conexión',
-        'partial': 'Cobertura parcial',
-        'ok': 'Disponible',
-        'loading': 'Consultando…',
-        'stale': 'Usando copia anterior',
-        'updating': 'Recorriendo el país…',
-      };
-      return Padding(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            dialogTitle(context, 'Fuentes de empleo'),
-            gap,
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final expired = job.expired(today);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [night, Color(0xff103e42), Color(0xff006559)],
+        ),
+        borderRadius: corners,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  runSpacing: 8,
+                  spacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      'Vacantes de los últimos 30 días, prácticas de los últimos 60 y convocatorias abiertas en carteleras de empresas. El catálogo se actualiza cada ${results.refreshSeconds ~/ 60} minutos e incluye páginas oficiales de empresas privadas, además de los portales de empleo.',
-                      style: type(14, medium, muted),
-                    ),
-                    space,
-                    for (final s in results.sources) ...[
-                      Text(s['name'] as String, style: type(14, bold)),
-                      Text(
-                        '${status[s["status"]]} · ${s["count"]} ofertas recopiladas',
-                        style: type(13, medium, muted),
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                        color: white,
+                        borderRadius: smallCorners,
                       ),
-                      if (s['updated'] != null)
-                        Text(
-                          'Última consulta · ${timestamp(s["updated"] as int)}',
-                          style: type(12, medium, muted),
-                        ),
-                      if (s['publishers'] is Map &&
-                          (s['publishers'] as Map).length > 1) ...[
-                        gap,
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final entry
-                                in (s['publishers'] as Map).entries)
-                              Fact(
-                                Icons.language_rounded,
-                                '${entry.key} · ${entry.value}',
-                              ),
-                          ],
-                        ),
-                      ],
-                      space,
-                    ],
-                    Text(
-                      'Computrabajo, Magneto y elempleo.com se recopilan desde el Servicio Público de Empleo. ${results.sources.any((s) => s['name'] == 'LinkedIn') ? 'LinkedIn se consulta mediante una exportación autorizada.' : 'LinkedIn todavía requiere una integración de datos autorizada.'} Las ofertas remotas del exterior provienen de Himalayas (himalayas.app) y Jobicy (jobicy.com).',
-                      style: type(13, medium, muted),
+                      child: PortalBadge(job.portal),
                     ),
-                    space,
-                    line,
-                    space,
-                    Text('Ampliar la búsqueda', style: type(17, bold)),
-                    gap,
                     Text(
-                      'Abre otra pestaña con el cargo y la ciudad de tu última búsqueda cuando el portal lo permite. El acceso de personas del servicio público se abre sin filtros.',
-                      style: type(13, medium, muted),
-                    ),
-                    space,
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 9,
-                      children: [
-                        for (final e in links.entries)
-                          OutlinedButton.icon(
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 16,
-                            ),
-                            label: Text(e.key),
-                            onPressed: () => openLink(context, e.value),
-                          ),
-                      ],
-                    ),
-                    space,
-                    Text('Privacidad', style: type(16, bold)),
-                    gap,
-                    Text(
-                      'Las consultas de cargo y ciudad se envían al buscador público. Los guardados, búsquedas favoritas y estados quedan en este navegador. Los portales externos gestionan las postulaciones.',
-                      style: type(13, medium, muted),
+                      expired ? 'Vencida' : job.age(today),
+                      style: type(
+                        12,
+                        bold,
+                        expired ? const Color(0xffffcbab) : aqua,
+                      ),
                     ),
                   ],
                 ),
               ),
+              gap,
+              IconButton.filled(
+                tooltip: saved ? 'Quitar de guardados' : 'Guardar empleo',
+                style: IconButton.styleFrom(
+                  backgroundColor: saved ? lime : Colors.white12,
+                  foregroundColor: saved ? night : white,
+                ),
+                onPressed: toggle,
+                icon: Icon(
+                  saved
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                ),
+              ),
+            ],
+          ),
+          gap,
+          Text(job.title, style: type(23, heavy, white).copyWith(height: 1.25)),
+          gap,
+          Text(
+            job.hasCompany ? job.company : 'Empresa no informada',
+            style: type(15, bold, white),
+          ),
+          if (job.city.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.location_on_outlined, size: 16, color: dim),
+                const SizedBox(width: 4),
+                Expanded(child: Text(job.city, style: type(14, medium, dim))),
+              ],
             ),
           ],
-        ),
-      );
-    },
-  );
-
-  String timestamp(int seconds) {
-    final date = DateTime.fromMillisecondsSinceEpoch(
-      seconds * 1000,
-      isUtc: true,
-    ).subtract(const Duration(hours: 5));
-    return '${dateLabel(date)} · ${date.hour.toString().padLeft(2, "0")}:${date.minute.toString().padLeft(2, "0")} (Colombia)';
+          const Divider(height: 30, color: Colors.white24),
+          if (job.salaryMin != null || job.field('salaryLabel').isNotEmpty) ...[
+            Text(
+              job.salaryMin == null ? 'Remuneración' : 'Salario mensual · COP',
+              style: type(12, medium, dim),
+            ),
+            Text(job.salary, style: type(19, heavy, lime)),
+          ] else
+            Text(job.salary, style: type(14, medium, dim)),
+        ],
+      ),
+    );
   }
+}
+
+class _Conditions extends StatelessWidget {
+  const _Conditions(this.job);
+  final Job job;
+
+  @override
+  Widget build(BuildContext context) {
+    final fields = [
+      (Icons.laptop_mac_rounded, 'Modalidad', job.field('mode')),
+      (Icons.schedule_rounded, 'Contrato o jornada', job.field('contract')),
+      (Icons.work_outline_rounded, 'Experiencia', job.experienceLabel),
+      (Icons.school_outlined, 'Estudios', job.field('education')),
+      (Icons.category_outlined, 'Área', job.field('category')),
+      (Icons.public_rounded, 'Origen de la empresa', job.field('origin')),
+      if (job.published != null)
+        (Icons.today_rounded, 'Publicación', dateLabel(job.published!)),
+      if (job.expires != null)
+        (
+          Icons.event_available_rounded,
+          'Fecha de cierre',
+          dateLabel(job.expires!),
+        ),
+    ].where((f) => f.$3.trim().isNotEmpty);
+    if (fields.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final twoColumns = width >= MediaQuery.textScalerOf(context).scale(390);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: [
+              for (final (icon, label, value) in fields)
+                SizedBox(
+                  width: twoColumns ? (width - 14) / 2 : width,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: const BoxDecoration(
+                          color: mint,
+                          borderRadius: smallCorners,
+                        ),
+                        child: Icon(icon, size: 18, color: teal),
+                      ),
+                      gap,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: type(12, medium, muted)),
+                            Text(value, style: type(14, bold)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class Coverage extends StatelessWidget {
+  const Coverage(this.results, {super.key});
+  final SearchResults results;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(22),
+    child: SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          dialogTitle(context, 'Cómo reunimos las vacantes'),
+          space,
+          Text(
+            'Camello recopila ofertas para trabajar en Colombia, incluidas vacantes remotas de empresas extranjeras. Aquí puedes buscarlas, compararlas y guardarlas. Para postularte, abre la publicación original.',
+            style: type(15, FontWeight.w500).copyWith(height: 1.6),
+          ),
+          space,
+          Text(
+            'El catálogo busca novedades cada ${results.refreshSeconds ~/ 60} minutos. Algunos portales se consultan con menos frecuencia. La cobertura depende de los datos disponibles y puede haber ofertas que aún no aparezcan aquí.',
+            style: type(14, medium, muted).copyWith(height: 1.6),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class Comparison extends StatelessWidget {

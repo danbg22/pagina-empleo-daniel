@@ -138,7 +138,7 @@ void main() {
     expect(find.text('Entrevista'), findsOneWidget);
     expect(find.text(r'$2.500.000 – $3.000.000'), findsOneWidget);
   });
-  testWidgets('Repetir una búsqueda con filtros y consultar fuentes', (
+  testWidgets('Repetir una búsqueda con filtros desde Guardados', (
     tester,
   ) async {
     final api = await start(tester, 1280);
@@ -156,7 +156,8 @@ void main() {
     await tap(tester, find.text('Ver 1 oferta'));
     expect(find.text('1 oferta'), findsOneWidget);
     await tap(tester, find.text('Guardar búsqueda'));
-    await tap(tester, find.text('Mis búsquedas'));
+    await tap(tester, find.text('Guardados'));
+    await tap(tester, find.text('Búsquedas guardadas (1)'));
     await tap(tester, find.text('laboratorio'));
     expect(find.text('1 oferta'), findsOneWidget);
     expect(api.queries.last, {
@@ -164,8 +165,31 @@ void main() {
       'city': 'Barranquilla',
       'page': '1',
     });
-    await tap(tester, find.text('Fuentes'));
-    expect(find.text('Fuentes de empleo'), findsOneWidget);
+    expect(find.textContaining('Buscar también'), findsNothing);
+  });
+
+  testWidgets('Información del catálogo y opciones del perfil', (tester) async {
+    await start(tester, 1280);
+    expect(find.text('Fuentes'), findsNothing);
+    await tap(tester, find.byTooltip('Acerca del catálogo'));
+    expect(find.textContaining('cada 5 minutos'), findsOneWidget);
+    await tap(tester, find.byTooltip('Cerrar'));
+    await tap(tester, find.byTooltip('Mi perfil'));
+    expect(find.text('Cerrar sesión'), findsOneWidget);
+  });
+
+  testWidgets('Marca las ofertas abiertas y las añade al historial', (
+    tester,
+  ) async {
+    await start(tester, 1280);
+    await tap(tester, find.text('Auxiliar de laboratorio 2'));
+    await tap(tester, find.byTooltip('Cerrar'));
+    expect(find.text('Vista'), findsOneWidget);
+    expect(tester.widget<JobCard>(find.byType(JobCard).last).viewed, isTrue);
+    expect(tester.widget<JobCard>(find.byType(JobCard).first).viewed, isFalse);
+    await tap(tester, find.text('Historial'));
+    expect(find.byType(JobCard), findsOneWidget);
+    expect(find.text('Auxiliar de laboratorio 2'), findsOneWidget);
   });
   testWidgets('Comparador y eliminación de selección', (tester) async {
     await start(tester, 1366);
@@ -215,6 +239,11 @@ void main() {
     // La portada ya descargó el catálogo. No se pide de nuevo al entrar.
     expect(api.queries.length, 1);
     expect(find.text('Crea tu perfil'), findsNothing);
+    await tap(tester, find.byTooltip('Mi perfil'));
+    expect(find.text('Crear perfil'), findsOneWidget);
+    expect(find.text('Iniciar sesión'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 380));
+    await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('Guardar empleo'));
     expect(find.text('Crear perfil'), findsOneWidget);
     await tap(tester, find.text('Crear perfil'));

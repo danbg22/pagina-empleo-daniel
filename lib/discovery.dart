@@ -24,20 +24,48 @@ class _Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? lime : ink;
+    final accent = switch (icon) {
+      Icons.school_outlined ||
+      Icons.calendar_today_outlined => const Color(0xff614aa0),
+      Icons.home_work_outlined ||
+      Icons.public_rounded => const Color(0xff20629b),
+      Icons.emoji_people_rounded => const Color(0xff995019),
+      _ => teal,
+    };
+    final color = active ? white : ink;
     return AnimatedContainer(
       duration: Duration(
         milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
       decoration: ShapeDecoration(
-        color: active ? night : white,
-        shape: StadiumBorder(side: BorderSide(color: active ? night : border)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: active
+              ? [teal, const Color(0xff084138)]
+              : [
+                  white,
+                  Color.alphaBlend(accent.withValues(alpha: .105), white),
+                ],
+        ),
+        shadows: [
+          BoxShadow(
+            color: accent.withValues(alpha: active ? .18 : .10),
+            offset: const Offset(0, 3),
+            blurRadius: 8,
+          ),
+        ],
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: active ? teal : accent.withValues(alpha: .22),
+          ),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: active ? lime : teal),
+          Icon(icon, size: 18, color: active ? lime : accent),
           gap,
           Flexible(
             child: Text(
@@ -366,7 +394,9 @@ class _MoreFiltersState extends State<MoreFilters> {
                   selected: selected.contains(e.key),
                   showCheckmark: false,
                   shape: const StadiumBorder(),
-                  backgroundColor: white,
+                  backgroundColor: const Color(0xfff0f8f6),
+                  elevation: 1,
+                  shadowColor: const Color(0x33007869),
                   selectedColor: night,
                   labelStyle: type(
                     13,

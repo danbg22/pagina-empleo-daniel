@@ -38,6 +38,7 @@ US_COMPANIES = {
 }
 FOREIGN_COMPANIES = {
     "SGS", "Bosch Group", "Accor", "Veolia", "Experian", "Endava", "Eurofins", "Red Bull", "Coface",
+    "Syngenta Group", "Continental", "Turner & Townsend", "CI&T", "Binance", "OKX",
     "Nu Colombia", "Sokin", "VTEX", "Clara", "Caseware", "Aleph", "Immiland Canada", "Teleperformance",
 }
 
@@ -184,6 +185,30 @@ def _salary_valid(row):
     )
 
 
+_UNKNOWN = re.compile(
+    r"(?:(?:empresa|compania|empleador|salario|ubicacion|informacion|datos?) )?"
+    r"(?:confidencial(?:es)?|reservad[oa]|anonim[oa]|no (?:informad[oa]|disponible|especificad[oa]|"
+    r"reportad[oa]|definid[oa])|sin (?:datos|informacion|especificar)|a (?:convenir|definir)|n/?a|[-.]+)"
+)
+
+
+def _only_title(item):
+    """Omitir solo fichas anónimas sin datos concretos para tomar una decisión."""
+    def useful(key):
+        value = fold(item.get(key, "")).strip(" .")
+        return value and not _UNKNOWN.fullmatch(value)
+
+    if item.get("salaryMin") or any(useful(k) for k in (
+        "company", "salaryLabel", "mode", "contract", "experience", "education", "practice",
+    )):
+        return False
+    if useful("location") and fold(item["location"]) not in {"colombia", "nacional", "todo el pais"}:
+        return False
+    description = fold(item["description"]).split("consulta las funciones y los requisitos")[0]
+    description = description.replace(fold(item["title"]), "").strip(" .:-")
+    return not description or bool(_UNKNOWN.fullmatch(description))
+
+
 def prepare(source, rows):
     """Admite solo vacantes recientes que pasaron las validaciones del conector."""
     result = []
@@ -240,6 +265,8 @@ def prepare(source, rows):
         elif item["company"] in FOREIGN_COMPANIES:
             item["origin"] = "Internacional"
         item["title"] = title
+        if _only_title(item):
+            continue
         item["source"] = source
         item.setdefault("publisher", source)
         if source == colombia.SOURCE:
@@ -428,7 +455,7 @@ class Catalog:
                     failed = self.sources[name][2] == "error"
                     due[name] = now + (self.REFRESH_SECONDS if failed
                                        else INTERVALS.get(name, self.REFRESH_SECONDS)) - 1
-                time.sleep(self.REFRESH_SECONDS)
+                time.sleep(max(1, self.REFRESH_SECONDS - (time.monotonic() - now)))
         # Los barridos largos van aparte para no retrasar las demás fuentes.
         Thread(target=loop, args=([n for n in SOURCES if n not in SLOW],), daemon=True).start()
         for name in SLOW:
@@ -476,7 +503,7 @@ class Catalog:
                     status = "error"
                 elif name in SLOW:
                     status = "updating"
-            if page == 1 and not (warning and name == colombia.SOURCE):
+            if page == 1:
                 rows.extend(items)
             publishers = dict(Counter(item["publisher"] for item in items))
             sources.append(dict(name=name, count=len(items), updated=timestamp,

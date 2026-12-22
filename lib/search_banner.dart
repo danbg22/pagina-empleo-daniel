@@ -353,6 +353,7 @@ class _SpotlightState extends State<Spotlight> {
             ),
             child: Surface(
               key: ValueKey(j.id),
+              viewed: seen,
               padding: small ? 18 : 30,
               onTap: () => widget.open(j),
               child: Column(
