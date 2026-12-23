@@ -386,6 +386,7 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
   final required = _required(job);
   if (required == null) {
     score += 4;
+    cautions.add('No informa cuánta experiencia pide');
   } else if (required <= me.months) {
     score += 10;
   } else {
@@ -398,7 +399,7 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
         ? 18
         : 42;
     score -= open.isEmpty ? penalty : penalty ~/ 2;
-    if (job.experienceLabel.isNotEmpty) {
+    if (job.experienceLabel.isNotEmpty && job.field('experience') != 'Principiante') {
       cautions.add('Pide experiencia: ${job.experienceLabel.toLowerCase()}');
     }
   }

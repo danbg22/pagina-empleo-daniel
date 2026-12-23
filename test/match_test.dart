@@ -88,6 +88,18 @@ void main() {
       fit(job('Ingeniero', {...base, 'expires': '2026-12-01'}), me, today),
       isNull,
     );
+    expect(
+      fit(job('Ingeniero', {...base, 'experience': null}), me, today)!.cautions,
+      ['No informa cuánta experiencia pide'],
+    );
+    expect(
+      fit(
+        job('Ingeniero', {...base, 'experience': 'Principiante'}),
+        me,
+        today,
+      )!.cautions,
+      isEmpty,
+    );
     me.anywhere = false;
     expect(fit(job('Ingeniero', base), me, today), isNull);
     expect(
