@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 from .catalog import Busy, Catalog
 
 WEB = Path(__file__).resolve().parent.parent / "build" / "web"
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
 
 def parameters(url):
@@ -57,8 +58,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
-            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; "
             "base-uri 'self'; form-action 'none'; img-src 'self' data: blob:; "
             "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
             "style-src 'self' 'unsafe-inline'")
@@ -80,11 +82,29 @@ class Handler(BaseHTTPRequestHandler):
             cookies.load(self.headers.get("Cookie", ""))
         except CookieError:
             return ""
-        return cookies["camello_session"].value if "camello_session" in cookies else ""
+        sid = cookies["camello_session"].value if "camello_session" in cookies else ""
+        return sid if re.fullmatch(r"[a-zA-Z0-9_-]{43}", sid) else ""
+
+    def api_origin(self):
+        """Comprueba el origen completo sin confiar en cabeceras de reenvío."""
+        if self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+            return None
+        if any(len(self.headers.get_all(key, [])) > 1 for key in
+               ("Origin", "Host", "Sec-Fetch-Site", "Cookie", "Content-Length", "Content-Type", "X-Camello")):
+            return None
+        host = self.headers.get("Host", "").lower()
+        if not re.fullmatch(r"(?:[a-z0-9.-]+|\[::1\])(?::[0-9]{1,5})?", host):
+            return None
+        local = host in LOCAL_HOSTS or host.rpartition(":")[0] in LOCAL_HOSTS
+        origin = self.headers.get("Origin", ("http://" if local else "https://") + host)
+        if origin == "https://" + host or (local and origin == "http://" + host):
+            return origin
+        return None
 
     def do_POST(self):
         try:
-            if (self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            origin = self.api_origin()
+            if (not origin
                     or self.headers.get("X-Camello") != "1"
                     or self.headers.get_content_type() != "application/json"):
                 return self.result({}, 403)
@@ -98,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.result({}, 404)
             result, sid = self.server.sessions.handle(self.session_id(), self.path[5:], data)
             if sid is not None:
-                secure = "" if self.headers.get("Host","").split(":")[0] in {"localhost","127.0.0.1"} else "; Secure"
+                secure = "; Secure" if origin.startswith("https://") else ""
                 self.cookie = f"camello_session={sid}; HttpOnly; SameSite=Strict; Path=/" + secure
                 if not sid:
                     self.cookie += "; Max-Age=0"
@@ -119,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
             if parts.netloc or parts.scheme:
                 raise ValueError()
             if parts.path.startswith("/api/"):
-                if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                if not self.api_origin():
                     return self.result({}, 403)
                 if parts.path == "/api/session":
                     return self.result(self.server.sessions.public(self.session_id()))

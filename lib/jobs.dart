@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'portals.dart';
+
 typedef Json = Map<String, dynamic>;
 
 const applicationSteps = [
@@ -108,61 +110,7 @@ const filterNames = {
   'education': 'Nivel de estudios',
   'category': 'Área profesional',
 };
-const allowedSites = {
-  'personas.serviciodeempleo.gov.co',
-  'www.magneto365.com',
-  'co.computrabajo.com',
-  'www.elempleo.com',
-  'jobs.smartrecruiters.com',
-  'job-boards.greenhouse.io',
-  'jobs.lever.co',
-  'www.linkedin.com',
-  'career4.successfactors.com',
-  'tpjobs.typeform.com',
-  'tpjobs.pro.typeform.com',
-  'jobs.ashbyhq.com',
-  'careers.rappi.com',
-  'himalayas.app',
-  'jobicy.com',
-};
-
-bool allowedJobUrl(String url) {
-  final uri = Uri.tryParse(url);
-  return uri != null &&
-      uri.scheme == 'https' &&
-      uri.userInfo.isEmpty &&
-      !uri.hasPort &&
-      allowedSites.contains(uri.host) &&
-      (uri.host != 'career4.successfactors.com' ||
-          (uri.path == '/sfcareer/jobreqcareer' &&
-              uri.queryParameters['company'] == 'CerrejonProd' &&
-              uri.queryParameters.length == 2 &&
-              RegExp(
-                r'^\d{1,12}$',
-              ).hasMatch(uri.queryParameters['jobId'] ?? ''))) &&
-      (!{'tpjobs.typeform.com', 'tpjobs.pro.typeform.com'}.contains(uri.host) ||
-          (RegExp(r'^/[A-Za-z0-9-]{1,80}$').hasMatch(uri.path) &&
-              uri.queryParameters['utm_source'] == 'tpjobs' &&
-              (uri.queryParameters['utm_term']?.isNotEmpty ?? false))) &&
-      (uri.host != 'jobs.ashbyhq.com' ||
-          RegExp(
-            r'^/(?:nubank|addi|sugarai|sokin|pebl|elevenlabs|whop|simetrik)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
-          ).hasMatch(uri.path)) &&
-      (uri.host != 'himalayas.app' ||
-          (RegExp(r'^/companies/[\w.%-]+/jobs/[\w.%-]+$').hasMatch(uri.path) &&
-              uri.query == 'utm_source=api')) &&
-      (uri.host != 'jobicy.com' ||
-          RegExp(r'^/jobs/[0-9]+-[\w%-]+$').hasMatch(uri.path)) &&
-      (uri.host != 'careers.rappi.com' ||
-          RegExp(
-            r'^/es/careers/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
-          ).hasMatch(uri.path)) &&
-      (uri.host != 'www.linkedin.com' ||
-          RegExp(
-            r'^/jobs/view/(?:[A-Za-z0-9-]+-)?[0-9]{1,20}$',
-          ).hasMatch(uri.path)) &&
-      !url.contains(r'\');
-}
+bool allowedJobUrl(String url) => jobDestination(url) != null;
 
 String money(int n) => '\$${NumberFormat.decimalPattern('es_CO').format(n)}';
 String dateLabel(DateTime date) =>
@@ -177,10 +125,13 @@ class Job {
   String get company => field('company');
   String get city => field('location');
   String get portal => field('publisher');
-  List<Json> get links => (data['links'] as List)
-      .cast<Json>()
-      .where((l) => allowedJobUrl(l['url'] as String))
-      .toList();
+  late final List<Json> links = List.unmodifiable([
+    if (data['links'] case List rows)
+      for (final link in rows.whereType<Json>())
+        if (link['publisher'] case String publisher)
+          if (jobDestination(link['url'], publisher: publisher) != null)
+            Json.unmodifiable(link),
+  ]);
   late final Set<String> publishers = links
       .map((l) => l['publisher'])
       .whereType<String>()
@@ -704,6 +655,78 @@ class Notebook {
   }
 }
 
+/// Mismos términos para títulos, profesiones libres y carreras del catálogo.
+Set<String> professionTerms(String text) {
+  final normalized = fold(text).replaceAll(_sst, 'sst');
+  final terms = normalized
+      .split(_wordBreak)
+      .where((w) => w.length > 1 && !_stop.contains(w))
+      .map((w) => _equivalents[w] ?? w)
+      .toSet();
+  return terms;
+}
+
+final _wordBreak = RegExp(r'[^a-z0-9+#]+');
+final _sst = RegExp(
+  r'\b(seguridad y salud (?:en|para) el trabajo|salud ocupacional|sg[- ]sst)\b',
+);
+const _stop = {
+  'de',
+  'la',
+  'en',
+  'los',
+  'las',
+  'el',
+  'para',
+  'del',
+  'con',
+  'soy',
+  'como',
+  'una',
+  'un',
+};
+const _equivalents = {
+  'abogada': 'derecho',
+  'abogado': 'derecho',
+  'juridica': 'derecho',
+  'juridico': 'derecho',
+  'ingeniero': 'ingenieria',
+  'ingeniera': 'ingenieria',
+  'ing': 'ingenieria',
+  'psicologa': 'psicologia',
+  'psicologo': 'psicologia',
+  'medico': 'medicina',
+  'medica': 'medicina',
+  'enfermera': 'enfermeria',
+  'enfermero': 'enfermeria',
+  'contador': 'contaduria',
+  'contadora': 'contaduria',
+  'contable': 'contaduria',
+  'contabilidad': 'contaduria',
+  'profesor': 'docencia',
+  'profesora': 'docencia',
+  'docente': 'docencia',
+  'desarrollador': 'desarrollo',
+  'desarrolladora': 'desarrollo',
+  'developer': 'desarrollo',
+  'programador': 'desarrollo',
+  'programadora': 'desarrollo',
+  'disenador': 'diseno',
+  'disenadora': 'diseno',
+  'grafica': 'grafico',
+  'marketing': 'mercadeo',
+  'mecanico': 'mecanica',
+  'electrico': 'electrica',
+  'electronico': 'electronica',
+  'arquitecto': 'arquitectura',
+  'arquitecta': 'arquitectura',
+  'administrador': 'administracion',
+  'administradora': 'administracion',
+  'fisioterapeuta': 'fisioterapia',
+  'bacteriologo': 'bacteriologia',
+  'bacteriologa': 'bacteriologia',
+};
+
 /// Pondera las últimas consultas explícitas. Los sondeos y las páginas no votan.
 List<Job> recommended(
   List<Job> catalog,
@@ -745,8 +768,21 @@ List<Job> recommended(
       cities[place] = (cities[place] ?? 0) + weight;
     }
   }
-  add(profession, .8);
-  if (terms.isEmpty && cities.isEmpty) {
+  final professionKeys = professionTerms(profession);
+  final specific = professionKeys.difference(const {
+    'ingenieria',
+    'profesional',
+    'especialista',
+    'tecnico',
+    'tecnica',
+    'auxiliar',
+    'analista',
+    'tecnologo',
+    'tecnologa',
+    'asistente',
+  });
+  final wanted = specific.isEmpty ? professionKeys : specific;
+  if (terms.isEmpty && cities.isEmpty && wanted.isEmpty) {
     return catalog.where((job) => !job.expired(today)).toList();
   }
   final ranked = <(Job, double, int)>[];
@@ -757,6 +793,21 @@ List<Job> recommended(
       '${job.company} ${job.field("category")} ${job.portal}',
     );
     double score = 0;
+    if (wanted.isNotEmpty) {
+      final role = professionTerms(job.title);
+      final direct = wanted.intersection(role);
+      final signals = professionTerms(
+        [
+          job.field('category'),
+          for (final key in ['careers', 'skills'])
+            if (job.data[key] is List)
+              ...(job.data[key] as List).whereType<String>(),
+        ].join(' '),
+      );
+      final related = wanted.difference(direct).intersection(signals);
+      score += (.8 * direct.length + .55 * related.length) / wanted.length;
+      if (direct.isNotEmpty && role.containsAll(professionKeys)) score += .1;
+    }
     for (final term in terms.entries) {
       if (title.contains(term.key)) {
         score += term.value;
@@ -764,7 +815,7 @@ List<Job> recommended(
         score += .45 * term.value;
       }
     }
-    if (terms.isNotEmpty && score == 0) continue;
+    if ((terms.isNotEmpty || wanted.isNotEmpty) && score == 0) continue;
     final place = fold(job.city);
     for (final city in cities.entries) {
       if (place.contains(city.key)) score += city.value * .35;

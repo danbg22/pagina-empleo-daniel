@@ -12,7 +12,11 @@ final examples = [
     'category':
         'Actividades de atención de la salud humana y de asistencia social',
     'links': [
-      {'publisher': 'Lever', 'url': 'https://jobs.lever.co/empresa/1'},
+      {
+        'publisher': 'Lever',
+        'url':
+            'https://jobs.lever.co/aleph/00000000-0000-4000-9000-000000000001',
+      },
       {
         'publisher': 'Magneto',
         'url': 'https://www.magneto365.com/co/empleos/1',

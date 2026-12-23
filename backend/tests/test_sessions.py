@@ -60,6 +60,8 @@ class SessionHttpTest(unittest.TestCase):
             raw = response.read()
             self.assertEqual(response.status, expected, raw)
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            self.assertEqual(response.getheader("Cross-Origin-Opener-Policy"), "same-origin")
+            self.assertIn("frame-src 'none'", response.getheader("Content-Security-Policy"))
             self.assertIsNone(response.getheader("Access-Control-Allow-Origin"))
             for forbidden in ("token-privado", "renovacion-privada", LOGIN["password"]):
                 self.assertNotIn(forbidden, raw.decode())
@@ -82,6 +84,26 @@ class SessionHttpTest(unittest.TestCase):
             self.assertEqual(data["user"]["profession"], "Analista de datos")
             self.request("bookmark", bookmark | {"save": False}, cookie=cookie)
             self.assertEqual(self.request("session", cookie=cookie)[0]["user"]["saved"], [])
+
+    def test_two_local_accounts_keep_distinct_history_and_bookmarks(self):
+        with TemporaryDirectory() as directory:
+            store = profiles.LocalProfiles(Path(directory) / "accounts.sqlite3", os.urandom(32))
+            self.http.sessions = profiles.Sessions(store, "Local")
+            first, a = self.request("register", REGISTER | {"profession": "Ingeniera de sistemas"})
+            second, b = self.request("register", REGISTER | {"email": "otra@example.invalid"})
+            job = {"uid": first["user"]["uid"], "id": JOB}
+            self.request("view", job, cookie=a)
+            self.request("bookmark", job | {"save": True}, cookie=a)
+            self.request("view", job, cookie=b, expected=400)
+            self.request("bookmark", job | {"save": True}, cookie=b, expected=400)
+            self.assertEqual(self.request("session", cookie=b)[0], second)
+            self.request("logout", {}, cookie=b)
+            other, _ = self.request("login", LOGIN | {"email": "otra@example.invalid"})
+            self.assertEqual(other["user"]["saved"], [])
+            self.assertEqual(other["user"]["views"], [])
+            current = self.request("session", cookie=a)[0]["user"]
+            self.assertEqual(current["saved"], [JOB])
+            self.assertEqual(current["views"], [JOB])
 
     def test_bookmarks_require_matching_session(self):
         data = {"id": JOB, "uid": "usuario1", "save": True}
@@ -107,6 +129,14 @@ class SessionHttpTest(unittest.TestCase):
         self.assertEqual(data["user"]["views"], [])
         self.assertIsNotNone(cookie)
 
+    def test_profession_accepts_long_titles_and_rejects_control_characters(self):
+        for invalid in (["Analista"], "A" * 257, "Analista\x00 de datos", "Técnico\u202e"):
+            self.request("register", REGISTER | {"profession": invalid}, expected=400)
+        self.store.register.assert_not_called()
+        self.request("register", REGISTER | {"profession": "A" * 256})
+        self.store.register.assert_called_once_with(
+            LOGIN["email"], LOGIN["password"], REGISTER["name"], "A" * 256)
+
     def test_login_rotates_opaque_secure_cookie_then_logout_revokes_it(self):
         data, header = self.request("login", LOGIN)
         self.assertEqual(data["user"]["views"], [OTHER, JOB])
@@ -118,6 +148,7 @@ class SessionHttpTest(unittest.TestCase):
         self.assertFalse(cookie["domain"])
         self.assertGreaterEqual(len(cookie.value), 40)
         self.assertNotIn(cookie.value, str(data))
+        self.assertNotIn("refreshToken", self.http.sessions.get(cookie.value))
         previous = header.split(";")[0]
         _, updated = self.request("login", LOGIN, cookie=previous)
         current = updated.split(";")[0]
@@ -133,11 +164,14 @@ class SessionHttpTest(unittest.TestCase):
     def test_views_use_current_user_and_reorder_known_ids_without_duplicates(self):
         _, header = self.request("login", LOGIN)
         session = header.split(";")[0]
-        self.request("view", {"id": JOB, "uid": "ajeno", "idToken": "ajeno"}, cookie=session)
+        for data in ({"id": JOB}, {"id": JOB, "uid": "ajeno"}):
+            self.request("view", data, cookie=session, expected=400)
+        self.store.record.assert_not_called()
+        self.request("view", {"id": JOB, "uid": "usuario1", "idToken": "ajeno"}, cookie=session)
         self.store.record.assert_called_once_with("token-privado", JOB)
         self.assertEqual(self.request("session", cookie=session)[0]["user"]["views"], [JOB, OTHER])
         for job in ("../otro", JOB + "0", JOB.upper(), None):
-            self.request("view", {"id": job}, cookie=session, expected=400)
+            self.request("view", {"id": job, "uid": "usuario1"}, cookie=session, expected=400)
         self.assertEqual(self.store.record.call_count, 1)
         self.assertIsNone(self.request("session")[0]["user"])
         self.assertIsNone(self.request("session", cookie="camello_session=desconocida")[0]["user"])
@@ -146,8 +180,29 @@ class SessionHttpTest(unittest.TestCase):
         data, header = self.request("login", LOGIN)
         session = header.split(";")[0]
         self.store.record.side_effect = RuntimeError("token-privado")
-        self.request("view", {"id": JOB}, cookie=session, expected=503)
+        self.request("view", {"id": JOB, "uid": "usuario1"}, cookie=session, expected=503)
         self.assertEqual(self.request("session", cookie=session)[0], data)
+
+    def test_provider_revocation_removes_cached_session(self):
+        for status in (401, 403):
+            _, header = self.request("login", LOGIN)
+            session = header.split(";")[0]
+            self.store.record.side_effect = profiles.FirebaseError(status, "Sesión no válida.")
+            self.request("view", {"id": JOB, "uid": "usuario1"}, cookie=session, expected=status)
+            self.assertIsNone(self.request("session", cookie=session)[0]["user"])
+
+    def test_exact_origin_and_secure_cookie_exceptions_for_loopback(self):
+        for origin in ("null", "https://otro.example.invalid", "http://camello.example.invalid",
+                       "https://camello.example.invalid:8090"):
+            self.request("login", LOGIN, headers={"Origin": origin}, expected=403)
+            self.request("session", headers={"Origin": origin}, expected=403)
+        self.request("session", headers={"Sec-Fetch-Site": "same-site"}, expected=403)
+        self.store.login.assert_not_called()
+        for host in ("localhost:8090", "127.0.0.1:8090", "[::1]:8090"):
+            _, cookie = self.request("login", LOGIN, headers={"Host": host, "Origin": "http://" + host})
+            self.assertFalse(SimpleCookie(cookie)["camello_session"]["secure"])
+        _, cookie = self.request("login", LOGIN, headers={"Origin": "https://camello.example.invalid"})
+        self.assertTrue(SimpleCookie(cookie)["camello_session"]["secure"])
 
     def test_rejects_cross_site_state_changes_and_unexpected_formats(self):
         for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"},

@@ -3,6 +3,7 @@
 import gzip
 import json
 import unittest
+from http.client import HTTPMessage
 from io import BytesIO
 from unittest.mock import Mock, patch
 
@@ -425,7 +426,8 @@ class ServerTest(unittest.TestCase):
         self.handler.send_header = Mock()
         self.handler.end_headers = Mock()
         self.handler.wfile = BytesIO()
-        self.handler.headers = {}
+        self.handler.headers = HTTPMessage()
+        self.handler.headers["Host"] = "127.0.0.1:8090"
         self.handler.command = "GET"
         self.handler.path = "/api/jobs"
 

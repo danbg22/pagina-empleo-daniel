@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'design.dart';
 import 'jobs.dart';
+import 'portals.dart';
 
 void notice(BuildContext context, String text, {SnackBarAction? action}) {
   ScaffoldMessenger.of(context)
@@ -27,11 +28,14 @@ void notice(BuildContext context, String text, {SnackBarAction? action}) {
     );
 }
 
-Future<void> openLink(BuildContext context, Uri uri) async {
+Future<bool> _openLink(BuildContext context, Json link) async {
+  final uri = jobDestination(
+    link['url'],
+    publisher: link['publisher'] as String,
+  );
   try {
-    if (uri.scheme == 'https' &&
-        await launchUrl(uri, webOnlyWindowName: '_blank')) {
-      return;
+    if (uri != null && await launchUrl(uri, webOnlyWindowName: '_blank')) {
+      return true;
     }
   } catch (_) {
     /* Dar una opción si el navegador bloquea ventanas. */
@@ -42,6 +46,7 @@ Future<void> openLink(BuildContext context, Uri uri) async {
       'No se pudo abrir el enlace. Revisa los permisos del navegador.',
     );
   }
+  return false;
 }
 
 Widget dialogTitle(BuildContext context, String title) => Row(
@@ -141,11 +146,10 @@ class _DetailsState extends State<Details> {
     widget.onChange();
   }
 
-  void apply(Json link) {
-    final url = link['url'] as String;
-    if (!allowedJobUrl(url)) return;
-    openLink(context, Uri.parse(url));
-    setState(() => visited = true);
+  Future<void> apply(Json link) async {
+    if (await _openLink(context, link) && mounted) {
+      setState(() => visited = true);
+    }
   }
 
   bool visited = false;
@@ -422,7 +426,11 @@ class _DetailsState extends State<Details> {
                       ? null
                       : () => apply(links.first),
                   label: Text(
-                    expired ? 'Oferta vencida' : 'Ver en ${j.portal}',
+                    expired
+                        ? 'Oferta vencida'
+                        : links.isEmpty
+                        ? 'Enlace no disponible'
+                        : 'Ver en ${links.first["publisher"]}',
                     textAlign: TextAlign.center,
                   ),
                   icon: const Icon(Icons.open_in_new_rounded, size: 18),

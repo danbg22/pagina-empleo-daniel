@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:math' show min;
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'design.dart';
 import 'details.dart';
 import 'discovery.dart';
 import 'entry.dart';
+import 'resume_view.dart';
 import 'for_me.dart';
 import 'jobs.dart';
 import 'origin_filters.dart';
@@ -147,7 +149,7 @@ class _HomeState extends State<Home> {
     MatchForm(
       initial: me.ready || profession.isEmpty
           ? me
-          : MatchProfile(career: _careerFor(profession)),
+          : MatchProfile(career: careerForProfession(profession)),
       onSave: (value) {
         book.preferences = value.toJson();
         limit = 12;
@@ -158,15 +160,6 @@ class _HomeState extends State<Home> {
     ),
     width: 700,
   );
-
-  /// Propone una carrera a partir de la profesión escrita en el perfil.
-  static String _careerFor(String text) {
-    final wanted = fold(text);
-    return careerSkills.keys.firstWhere(
-      (career) => wanted.length > 4 && fold(career).contains(wanted),
-      orElse: () => '',
-    );
-  }
 
   void restoreBookmarks(List<Job> jobs) {
     if (!restored || guest || profileIds.isEmpty) return;
@@ -188,13 +181,94 @@ class _HomeState extends State<Home> {
   int tab = 0, limit = 12;
   String sort = sorts[0];
   Timer? poll;
+  late final String? owner = widget.account.user?['uid'];
+  Json? resume;
+  String? detailId;
+  bool scheduled = false;
+
+  void remember() {
+    if (!mounted || resume != null || widget.account.user?['uid'] != owner) {
+      return;
+    }
+    ResumeView.save({
+      'owner': owner,
+      'tab': tab,
+      'query': results.query,
+      'city': results.city,
+      'filters': filters.toJson(),
+      'sort': sort,
+      'viewed': viewed,
+      'stack': stack,
+      'limit': limit,
+      'page': results.page,
+      'detail': detailId,
+      'offset': scroll.hasClients ? scroll.offset.round() : 0,
+    });
+  }
+
+  void afterLayout() {
+    if (scheduled) return;
+    scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduled = false;
+      if (!mounted) return;
+      final saved = resume;
+      if (saved == null) return remember();
+      if (!restored || results.busy || (tab == 4 && suggestions.busy)) return;
+      if (tab == 0 &&
+          results.page < saved['page'] &&
+          results.more &&
+          results.error == null &&
+          results.warning == null) {
+        results.search(results.query, results.city, append: true);
+        return;
+      }
+      if (!scroll.hasClients) return;
+      final offset = (saved['offset'] as int).toDouble();
+      final max = scroll.position.maxScrollExtent;
+      final id = saved['detail'];
+      final job = id == null
+          ? null
+          : filtered.where((j) => j.id == id).firstOrNull;
+      if (tab == 0 &&
+          results.error == null &&
+          results.loading &&
+          (offset > max || (id != null && job == null))) {
+        return;
+      }
+      resume = null;
+      scroll.jumpTo(min(offset, max));
+      if (job != null) showDetails(job, reopening: true);
+      remember();
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     results.addListener(changed);
     suggestions.addListener(refreshMatches);
-    if (widget.initial?.jobs.isNotEmpty ?? false) {
+    scroll.addListener(() {
+      if (scroll.position.userScrollDirection != ScrollDirection.idle) {
+        resume = null;
+      }
+      remember();
+    });
+    final saved = resume = ResumeView.load(owner);
+    if (saved != null) {
+      tab = saved['tab'];
+      term.text = saved['query'];
+      city.text = saved['city'];
+      filters = Filters(saved['filters']);
+      if (sorts.contains(saved['sort'])) sort = saved['sort'];
+      if (const ['Todas', 'Sin abrir', 'Vistas'].contains(saved['viewed'])) {
+        viewed = saved['viewed'];
+      }
+      stack = saved['stack'];
+      limit = saved['limit'];
+      results.search(term.text, city.text, practices: filters.practices);
+      if (tab == 4) suggestions.search('', '');
+    } else if (widget.initial?.jobs.isNotEmpty ?? false) {
       results.adopt(widget.initial!);
       changed();
     } else {
@@ -257,6 +331,7 @@ class _HomeState extends State<Home> {
   }
 
   void go(int page) {
+    resume = null;
     setState(() {
       tab = page;
       limit = 12;
@@ -300,6 +375,7 @@ class _HomeState extends State<Home> {
 
   /// Las prácticas se consultan aparte para traer más de las ya cargadas.
   void refine() {
+    resume = null;
     setState(() => limit = 12);
     if (filters.practices != results.practices) {
       results.search(results.query, results.city, practices: filters.practices);
@@ -433,7 +509,10 @@ class _HomeState extends State<Home> {
     unawaited(persist());
     if (guest) return;
     try {
-      await widget.account.post('view', {'id': job.id});
+      await widget.account.post('view', {
+        'id': job.id,
+        'uid': widget.account.user?['uid'],
+      });
     } catch (_) {
       if (mounted) {
         notice(context, 'No se pudo sincronizar la vista con tu perfil.');
@@ -441,8 +520,11 @@ class _HomeState extends State<Home> {
     }
   }
 
-  void showDetails(Job job) {
-    mark(job);
+  void showDetails(Job job, {bool reopening = false}) {
+    resume = null;
+    detailId = job.id;
+    remember();
+    if (!reopening) mark(job);
     panel(
       context,
       Details(
@@ -467,7 +549,10 @@ class _HomeState extends State<Home> {
         today: results.today,
       ),
       width: 670,
-    );
+    ).whenComplete(() {
+      detailId = null;
+      remember();
+    });
   }
 
   void compare(Job j) {
@@ -553,6 +638,7 @@ class _HomeState extends State<Home> {
     final width = MediaQuery.sizeOf(context).width;
     final mobile = width < 1120;
     final pad = width < 620 ? 14.0 : 32.0;
+    afterLayout();
     final listings = filtered;
     return Scaffold(
       appBar: PreferredSize(

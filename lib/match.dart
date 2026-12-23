@@ -40,6 +40,17 @@ const careerSkills = <String, List<String>>{
   'Tecnología en Logística': [_operations, _office],
 };
 
+/// Una profesión libre solo preselecciona una carrera si no hay ambigüedad.
+String careerForProfession(String text) {
+  final wanted = professionTerms(text);
+  if (wanted.isEmpty) return '';
+  final matches = careerSkills.keys.where((career) {
+    final terms = professionTerms(career);
+    return terms.containsAll(wanted) || wanted.containsAll(terms);
+  }).toList();
+  return matches.length == 1 ? matches.first : '';
+}
+
 const _engineering = 'Ingeniería y automatización',
     _design = 'Diseño técnico',
     _software = 'Software y datos',

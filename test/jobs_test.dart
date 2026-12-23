@@ -32,7 +32,10 @@ Json vacancy(String id, [Json? changes]) => {
   'salaryMin': 3000000,
   'salaryMax': 4000000,
   'links': [
-    {'publisher': 'Lever', 'url': 'https://jobs.lever.co/ejemplo/$id'},
+    {
+      'publisher': 'Lever',
+      'url': 'https://jobs.lever.co/aleph/00000000-0000-4000-9000-000000000001',
+    },
     {
       'publisher': 'Magneto',
       'url': 'https://www.magneto365.com/co/empleos/$id',

@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'design.dart';
 import 'details.dart';
 import 'jobs.dart';
+import 'resume_view.dart';
+import 'profession_picker.dart';
 
 class ProfileError extends StateError {
   ProfileError(this.status, super.message);
@@ -124,9 +126,16 @@ class _EntranceState extends State<Entrance> {
   void initState() {
     super.initState();
     account.restore().then((_) {
-      if (mounted) setState(() {});
+      if (!mounted || inside || profileOpen) return;
+      final form = ResumeView.form;
+      setState(() {
+        inside = account.user != null || ResumeView.load(null) != null;
+      });
+      if (account.user == null && (form == 'login' || form == 'register')) {
+        openProfile(form == 'register');
+      }
     });
-    update();
+    if (ResumeView.load(null) == null) update();
   }
 
   Future<void> update() async {
@@ -151,6 +160,7 @@ class _EntranceState extends State<Entrance> {
   Future<void> logout() async {
     try {
       await account.logout();
+      ResumeView.clear();
       if (mounted) {
         setState(() {});
       }
@@ -161,37 +171,50 @@ class _EntranceState extends State<Entrance> {
     }
   }
 
+  bool profileOpen = false;
+
   /// El perfil es opcional. Lo guardado antes de crearlo pasa a la cuenta.
   void openProfile(bool create) {
+    if (profileOpen) return;
+    profileOpen = true;
+    ResumeView.rememberForm(create);
     var register = create;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => StatefulBuilder(
-          builder: (context, refresh) => Registration(
-            account: account,
-            register: register,
-            switchMode: (mode) => mode == null
-                ? Navigator.pop(context)
-                : refresh(() => register = mode),
-            success: () async {
-              final navigator = Navigator.of(context);
-              final guest = Notebook();
-              final own = Notebook(account.user!['uid'] as String);
-              if (await guest.restore() && await own.restore()) {
-                own.merge(guest);
-                if (await own.store()) await Notebook().store();
-              }
-              if (!mounted) return;
-              if (context.mounted &&
-                  ModalRoute.of(context)?.isCurrent == true) {
-                navigator.pop();
-              }
-              setState(() => inside = true);
-            },
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (context) => StatefulBuilder(
+              builder: (context, refresh) => Registration(
+                account: account,
+                register: register,
+                switchMode: (mode) => mode == null
+                    ? Navigator.pop(context)
+                    : refresh(() {
+                        register = mode;
+                        ResumeView.rememberForm(mode);
+                      }),
+                success: () async {
+                  final navigator = Navigator.of(context);
+                  final guest = Notebook();
+                  final own = Notebook(account.user!['uid'] as String);
+                  if (await guest.restore() && await own.restore()) {
+                    own.merge(guest);
+                    if (await own.store()) await Notebook().store();
+                  }
+                  if (!mounted) return;
+                  if (context.mounted &&
+                      ModalRoute.of(context)?.isCurrent == true) {
+                    navigator.pop();
+                  }
+                  setState(() => inside = true);
+                },
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        )
+        .whenComplete(() {
+          profileOpen = false;
+          ResumeView.rememberForm(null);
+        });
   }
 
   @override
@@ -852,7 +875,6 @@ class _RegistrationState extends State<Registration> {
     padding: const EdgeInsets.only(bottom: 14),
     child: TextField(
       controller: c,
-      maxLength: c == profession ? 90 : null,
       keyboardType: kind,
       obscureText: secret && hidden,
       enableSuggestions: !secret,
@@ -969,10 +991,9 @@ class _RegistrationState extends State<Registration> {
                           if (create)
                             field('Nombre completo', name, TextInputType.name),
                           if (create)
-                            field(
-                              'Profesión (opcional)',
-                              profession,
-                              TextInputType.text,
+                            ProfessionPicker(
+                              controller: profession,
+                              onChanged: edited,
                             ),
                           field(
                             'Correo electrónico',

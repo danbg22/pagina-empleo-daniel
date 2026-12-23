@@ -134,12 +134,16 @@ class Sessions:
                 profile = self.get(sid)
                 if not profile:
                     raise FirebaseError(401, "Tu sesión terminó. Vuelve a ingresar.")
+                # Otra pestaña puede haber cambiado la cuenta de esta cookie.
+                # Solo el token de la sesión del servidor autoriza la escritura.
+                if data.get("uid") != profile["uid"]:
+                    raise FirebaseError(400, "La cuenta cambió. Recarga la página antes de continuar.")
                 job = data.get("id", "")
                 if not isinstance(job, str) or len(job) != 24 or any(c not in 'abcdef0123456789' for c in job):
                     raise FirebaseError(400, "Oferta no válida.")
                 if action == "bookmark":
                     save = data.get("save")
-                    if type(save) is not bool or data.get("uid") != profile["uid"]:
+                    if type(save) is not bool:
                         raise FirebaseError(400, "Revisa tu sesión y vuelve a intentar.")
                     self.profiles.bookmark(profile["idToken"], job, save)
                     with self.lock:
@@ -164,18 +168,27 @@ class Sessions:
                 if data.get("consent") is not True:
                     raise FirebaseError(400, "Lee y acepta el tratamiento de los datos del perfil.")
                 profession = data.get('profession', '')
-                if not isinstance(profession, str) or len(profession) > 90:
+                if not isinstance(profession, str) or len(profession) > 256:
                     raise FirebaseError(400, "Revisa la profesión.")
                 profession = " ".join(profession.split())
+                if not profession.isprintable():
+                    raise FirebaseError(400, "Revisa la profesión.")
                 profile = self.profiles.register(*args, data.get('name'), profession)
                 profile["views"] = []
             else:
                 profile = self.profiles.login(*args)
                 profile["views"] = [e["id"] for e in self.profiles.history(profile["idToken"])]
+            # La sesión caduca con el token de acceso. No se conserva la credencial de renovación.
+            profile.pop("refreshToken", None)
             key = secrets.token_urlsafe(32)
             with self.lock:
                 self.sessions.pop(sid, None)
                 self.sessions[key] = (now + min(28800, profile.get("expiresIn", 28800)), profile)
             return self.public(key), key
+        except FirebaseError as exc:
+            if action in {"view", "bookmark"} and exc.status in {401, 403}:
+                with self.lock:
+                    self.sessions.pop(sid, None)
+            raise
         finally:
             self.pending.release()

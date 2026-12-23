@@ -22,6 +22,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/OFL.txt
+    - assets/cuoc-2026.txt
   fonts:
     - family: Plus Jakarta Sans
       fonts:

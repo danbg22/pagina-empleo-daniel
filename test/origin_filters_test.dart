@@ -9,7 +9,16 @@ Job listing(String company, String portal, String mode) => Job({
   'mode': mode,
   'links': [
     for (var i = 0; i < 2; i++)
-      {'publisher': portal, 'url': 'https://www.magneto365.com/co/empleos/$i'},
+      {
+        'publisher': portal,
+        'url': switch (portal) {
+          'Cerrejón' =>
+            'https://career4.successfactors.com/sfcareer/jobreqcareer?jobId=$i&company=CerrejonProd',
+          'Lever' =>
+            'https://jobs.lever.co/aleph/00000000-0000-4000-9000-00000000000$i',
+          _ => 'https://www.magneto365.com/co/empleos/$i',
+        },
+      },
   ],
 });
 void main() {

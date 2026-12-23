@@ -103,3 +103,128 @@ const _magnetoCities = {
   'bello': 'bello-antioquia',
   'envigado': 'envigado-antioquia',
 };
+
+// Las búsquedas de portalLinks y los destinos de postulación tienen rutas
+// distintas. Solo se admiten las fichas que producen los conectores de Camello.
+const _uuid = r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const _ashby = {
+  'nubank': 'Nu Colombia',
+  'addi': 'Addi',
+  'sugarai': 'SugarAI',
+  'sokin': 'Sokin',
+  'pebl': 'Pebl',
+  'elevenlabs': 'ElevenLabs',
+  'whop': 'Whop',
+  'simetrik': 'Simetrik',
+};
+
+final _routes = <String, (String, RegExp)>{
+  'personas.serviciodeempleo.gov.co': (
+    'Servicio Público de Empleo',
+    RegExp(
+      r'^/detalle_oferta\.aspx\?sede_id=\d{1,18}&proceso_id=\d{1,18}&dep_id=\d{1,18}$',
+    ),
+  ),
+  'jobs.smartrecruiters.com': (
+    'SmartRecruiters',
+    RegExp(r'^/[A-Za-z0-9]+/[0-9]{1,20}$'),
+  ),
+  'job-boards.greenhouse.io': (
+    'Greenhouse',
+    RegExp(r'^/[a-z0-9-]+/jobs/[0-9]{1,20}$'),
+  ),
+  'jobs.lever.co': ('Lever', RegExp('^/[a-z0-9-]+/$_uuid\$')),
+  'www.linkedin.com': (
+    'LinkedIn',
+    RegExp(r'^/jobs/view/(?:[A-Za-z0-9-]+-)?[0-9]{1,20}$'),
+  ),
+  'career4.successfactors.com': (
+    'Cerrejón',
+    RegExp(r'^/sfcareer/jobreqcareer\?jobId=[0-9]{1,12}&company=CerrejonProd$'),
+  ),
+  'careers.rappi.com': ('Rappi', RegExp('^/es/careers/$_uuid\$')),
+  'himalayas.app': (
+    'Himalayas',
+    RegExp(r'^/companies/[\w.%-]+/jobs/[\w.%-]+\?utm_source=api$'),
+  ),
+  'jobicy.com': ('Jobicy', RegExp(r'^/jobs/[0-9]+-[\w%-]+$')),
+  for (final host in ['tpjobs.typeform.com', 'tpjobs.pro.typeform.com'])
+    host: ('Teleperformance', RegExp(r'^/[A-Za-z0-9-]{1,80}\?.+$')),
+  'www.magneto365.com': ('Magneto', RegExp(r'^/co/empleos/[^?]+$')),
+  'co.computrabajo.com': (
+    'Computrabajo',
+    RegExp(r'^/ofertas-de-trabajo/[^?]+$'),
+  ),
+  'www.elempleo.com': (
+    'elempleo.com',
+    RegExp(r'^/co/(?:ofertas-trabajo|sitio-empresarial)/[^?]+$'),
+  ),
+};
+final _ashbyPath = RegExp('^/([a-z0-9-]+)/$_uuid\$');
+final _invalidRaw = RegExp(r'[\s\\#\x00-\x1f\x7f]|%(?![a-fA-F0-9]{2})');
+final _detailSegment = RegExp(r"^[\p{L}\p{N}_.()+, @&'–-]+$", unicode: true);
+
+bool _validForm(Uri uri) {
+  const keys = {
+    'utm_source',
+    'utm_medium',
+    'utm_campaign',
+    'utm_content',
+    'utm_id',
+    'utm_term',
+    'typeform-source',
+  };
+  final params = uri.queryParametersAll;
+  return params['utm_source']?.first == 'tpjobs' &&
+      (params['utm_term']?.first.isNotEmpty ?? false) &&
+      params.entries.every(
+        (e) =>
+            keys.contains(e.key) &&
+            e.value.length == 1 &&
+            !RegExp(r'[:/\\<>\x00-\x1f\x7f]').hasMatch(e.value.first),
+      );
+}
+
+/// Valida también las ofertas recuperadas del almacenamiento del navegador.
+/// Se comprueba la ruta original antes de la normalización que realiza Uri.
+Uri? jobDestination(Object? raw, {String? publisher}) {
+  if (raw is! String || raw.length > 2048 || _invalidRaw.hasMatch(raw)) {
+    return null;
+  }
+  try {
+    final uri = Uri.tryParse(raw);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.hasPort ||
+        uri.userInfo.isNotEmpty ||
+        !raw.startsWith('https://${uri.host}/')) {
+      return null;
+    }
+    final route = raw.substring('https://'.length + uri.host.length);
+    final String? expected;
+    if (uri.host == 'jobs.ashbyhq.com') {
+      expected = _ashby[_ashbyPath.firstMatch(route)?.group(1)];
+    } else {
+      final rule = _routes[uri.host];
+      if (rule == null || !rule.$2.hasMatch(route)) return null;
+      expected = rule.$1;
+    }
+    if (expected == null || (publisher != null && publisher != expected)) {
+      return null;
+    }
+    if (expected == 'Teleperformance' && !_validForm(uri)) return null;
+    for (final part in route.split('?').first.split('/').skip(1)) {
+      final decoded = Uri.decodeComponent(part);
+      if (decoded == '.' ||
+          decoded == '..' ||
+          !_detailSegment.hasMatch(decoded)) {
+        return null;
+      }
+    }
+    return uri;
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+}
