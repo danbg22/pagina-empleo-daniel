@@ -10,6 +10,7 @@ import 'discovery.dart';
 import 'entry.dart';
 import 'for_me.dart';
 import 'jobs.dart';
+import 'origin_filters.dart';
 import 'match.dart';
 import 'search_banner.dart';
 
@@ -424,6 +425,7 @@ class _HomeState extends State<Home> {
 
   // Con miles de ofertas conviene filtrar y ordenar solo cuando algo cambia.
   List<Job> _filtered = [];
+  List<OriginOption> origins = [];
   Object? _filteredFor;
   List<Job> get filtered {
     if (tab == 4) return matches;
@@ -453,14 +455,18 @@ class _HomeState extends State<Home> {
       };
       return collection.values.toList().reversed.toList();
     }
-    final items = results.jobs
+    final candidates = results.jobs
         .where(
           (job) =>
-              filters.matches(job, results.today) &&
+              filters.matches(job, results.today, ignoreOrigins: true) &&
               (viewed == 'Todas' ||
                   (viewed == 'Vistas') == seen.contains(job.id)),
         )
         .toList();
+    origins = originOptions(candidates, filters);
+    final items = filters.hasOrigins
+        ? candidates.where(filters.acceptsOrigin).toList()
+        : candidates;
     switch (sort) {
       case 'Mayor salario':
         items.sort((a, b) => (b.salaryMin ?? 0).compareTo(a.salaryMin ?? 0));
@@ -670,6 +676,12 @@ class _HomeState extends State<Home> {
                     ),
                     space,
                   ],
+                  if (origins.isNotEmpty)
+                    OriginFilters(
+                      options: origins,
+                      filters: filters,
+                      onChanged: refine,
+                    ),
                   if (listings.isNotEmpty ||
                       !(results.busy ||
                           results.loading ||

@@ -101,6 +101,7 @@ const filterNames = {
   'published': 'Fecha de publicación',
   'contract': 'Contrato o jornada',
   'publisher': 'Portal',
+  'company': 'Empresa',
   'abroad': 'Empresas del exterior',
   'origin': 'Origen de la empresa',
   'experience': 'Experiencia',
@@ -180,6 +181,11 @@ class Job {
       .cast<Json>()
       .where((l) => allowedJobUrl(l['url'] as String))
       .toList();
+  late final Set<String> publishers = links
+      .map((l) => l['publisher'])
+      .whereType<String>()
+      .where((p) => p.isNotEmpty)
+      .toSet();
   bool get isPractice => field('practice').isNotEmpty;
   bool get hasCompany =>
       company.isNotEmpty && company != 'Empresa no informada';
@@ -299,7 +305,15 @@ class Filters {
     if (items.isEmpty) selected.remove(key);
   }
 
-  bool matches(Job job, DateTime today) {
+  bool get hasOrigins =>
+      selected.containsKey('company') || selected.containsKey('publisher');
+  bool acceptsOrigin(Job job) =>
+      !hasOrigins ||
+      (selected['company']?.contains(job.company) ?? false) ||
+      (selected['publisher']?.any(job.publishers.contains) ?? false);
+
+  bool matches(Job job, DateTime today, {bool ignoreOrigins = false}) {
+    if (!ignoreOrigins && !acceptsOrigin(job)) return false;
     for (final e in selected.entries) {
       switch (e.key) {
         case 'salary':
@@ -313,10 +327,9 @@ class Filters {
               today.difference(date).inDays >= (recency[e.value.first] ?? 30)) {
             return false;
           }
+        case 'company':
         case 'publisher':
-          if (!job.links.any((l) => e.value.contains(l['publisher']))) {
-            return false;
-          }
+          continue;
         default:
           if (!e.value.contains(job.filterValue(e.key))) return false;
       }

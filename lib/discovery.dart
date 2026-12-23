@@ -94,7 +94,14 @@ class DiscoveryFilters extends StatelessWidget {
   /// Ofertas que cumplen la selección actual.
   final int Function() count;
 
-  static const _quick = {'practice', 'abroad', 'salary', 'published'};
+  static const _quick = {
+    'practice',
+    'abroad',
+    'salary',
+    'published',
+    'company',
+    'publisher',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -296,7 +303,7 @@ class _MoreFiltersState extends State<MoreFilters> {
     };
     for (final job in widget.jobs) {
       final values = key == 'publisher'
-          ? job.links.map((l) => l['publisher']).whereType<String>().toSet()
+          ? job.publishers
           : {job.filterValue(key)};
       for (final value in values) {
         counts[value] = (counts[value] ?? 0) + 1;
