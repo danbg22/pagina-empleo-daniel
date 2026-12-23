@@ -20,6 +20,9 @@ void main() {
           'https://www.elempleo.com/co/ofertas-trabajo/T%C3%A9cnico-3',
       'Greenhouse': 'https://job-boards.greenhouse.io/clara/jobs/456',
       'LinkedIn': 'https://www.linkedin.com/jobs/view/cargo-123',
+      'Hire Hangar':
+          'https://jobs.ashbyhq.com/hirehangar/00000000-0000-4000-9000-000000000001',
+      'Jooble': 'https://co.jooble.org/desc/-812345678901',
       'Nu Colombia':
           'https://jobs.ashbyhq.com/nubank/00000000-0000-4000-9000-000000000001',
     }.entries) {

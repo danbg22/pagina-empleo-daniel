@@ -21,13 +21,15 @@ _SMART = (
     "AlpadiaLanguageSchoolsSA", "Coface",
     "Veolia", "NielsenIQ", "Experian", "Endava", "Eurofins",
     "SyngentaGroup", "Continental", "TurnerTownsend", "AveryDennison",
+    "ApplaudoStudios", "Blend360", "TeamworkCorporate", "UPROSPECT", "BertoniSolutions", "SolvoGlobal",
+    "TalosDigital", "Exit83", "LTVplus", "MakeItReal",
 )
 _GREENHOUSE = {
     "cobre": "Cobre", "clara": "Clara", "sezzle": "Sezzle", "twilio": "Twilio", "cloudbeds": "Cloudbeds",
     "wizeline": "Wizeline", "airbnb": "Airbnb", "datadog": "Datadog", "hubspotjobs": "HubSpot",
     "five9": "Five9", "cookunity": "CookUnity", "freshprints": "Fresh Prints", "verkada": "Verkada",
     "netskope": "Netskope", "alarmcom": "Alarm.com", "vtex": "VTEX",
-    "binance": "Binance", "okx": "OKX",
+    "binance": "Binance", "okx": "OKX", "backblaze": "Backblaze", "factored": "Factored",
 }
 # Estas carteleras son globales y pesadas. Se consultan sin las descripciones.
 _LIGHT = {"twilio", "cloudbeds", "wizeline", "airbnb", "datadog", "hubspotjobs", "five9", "cookunity",
@@ -35,6 +37,8 @@ _LIGHT = {"twilio", "cloudbeds", "wizeline", "airbnb", "datadog", "hubspotjobs",
 _LEVER = {
     "immiland-canada-inc": "Immiland Canada", "caseware": "Caseware", "aleph": "Aleph",
     "payjoy": "PayJoy", "yuno": "Yuno", "ciandt": "CI&T", "provectus": "Provectus",
+    "biaenergy": "Bia Energy", "despegar": "Despegar", "superside": "Superside", "sonatype": "Sonatype",
+    "assist-world": "Assist World",
 }
 _SMART_BASE = "https://api.smartrecruiters.com/v1/companies"
 _SMART_LINK = re.compile(r"https://jobs\.smartrecruiters\.com/([A-Za-z0-9]+)/([0-9]{1,20})")

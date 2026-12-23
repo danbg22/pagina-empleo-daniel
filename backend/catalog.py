@@ -38,12 +38,15 @@ SLOW = (colombia.WIDE, international.HIMALAYAS)
 US_COMPANIES = {
     "Twilio", "Sezzle", "Cloudbeds", "Wizeline", "Airbnb", "Datadog", "HubSpot", "Five9", "CookUnity",
     "Fresh Prints", "Verkada", "Netskope", "Alarm.com", "Whop", "ElevenLabs", "AECOM", "AbbVie", "Sutherland",
-    "NielsenIQ", "Pebl",
+    "NielsenIQ", "Pebl", "Backblaze", "Factored", "Sonatype", "Hire Hangar", "Blend360", "Teamwork Corporate",
+    "Talos Digital", "Exit83",
 }
 FOREIGN_COMPANIES = {
     "SGS", "Bosch Group", "Accor", "Veolia", "Experian", "Endava", "Eurofins", "Red Bull", "Coface",
     "Syngenta Group", "Continental", "Turner & Townsend", "CI&T", "Binance", "OKX",
     "Nu Colombia", "Sokin", "VTEX", "Clara", "Caseware", "Aleph", "Immiland Canada", "Teleperformance",
+    "Despegar", "Superside", "Berlitz", "Hopper", "Assist World", "Applaudo Studios", "UPROSPECT", "Bertoni Solutions",
+    "Solvo Global", "LTVplus",
 }
 
 
@@ -162,7 +165,7 @@ def _valid_link(source, row):
 _NOTICE = re.compile(
     r"\b(?:telegram|t\.me/|wa\.me/|bolsa de (?:empleo|trabajo)|banco de hojas de vida|"
     r"talent (?:pool|community|network)|future opportunities|open application|"
-    r"postulacion espontanea|vacante (?:cerrada|de prueba)|oferta de prueba)\b"
+    r"postulacion espontanea|no (?:ves|encuentras) tu vacante|vacante (?:cerrada|de prueba)|oferta de prueba)\b"
     r"|^(?:prueba|publicidad|test|demo|sin titulo|no aplica|n/?a)$"
     r"|(?:https?://|www\.)"
 )

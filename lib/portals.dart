@@ -116,6 +116,9 @@ const _ashby = {
   'elevenlabs': 'ElevenLabs',
   'whop': 'Whop',
   'simetrik': 'Simetrik',
+  'hirehangar': 'Hire Hangar',
+  'berlitz': 'Berlitz',
+  'hopper': 'Hopper',
 };
 
 final _routes = <String, (String, RegExp)>{
