@@ -74,6 +74,29 @@ El backend incorpora hasta cuatro páginas nacionales y cuatro de cada prestador
 
 También consulta directamente las páginas oficiales de Cerrejón, Teleperformance y Rappi, y las carteleras públicas de Nu Colombia, Addi, SugarAI, Sokin y Pebl mediante Ashby. Estas convocatorias se mantienen mientras sigan publicadas y, si anuncian un plazo, hasta su vencimiento. Cuando el empleador no informa la fecha de publicación se muestran como activas sin fecha. Los filtros de fecha siguen permitiendo buscar solamente ofertas recientes.
 
+### LinkedIn y buscadores con clave
+
+LinkedIn no ofrece una API para consultar vacantes y sus condiciones prohíben extraerlas con programas. Camello no abre LinkedIn. Ofrece tres caminos:
+
+- **Buscar en LinkedIn**, en «Ofertas para mí», abre la búsqueda con cargo, ciudad y nivel de las preferencias.
+- **Trae una oferta a Camello** guarda una ficha a partir de su enlace. Los datos los escribe la persona.
+- **Google Empleos** (JSearch) devuelve parte de las ofertas que LinkedIn publica en Google. Requiere una clave. **Jooble** es otro buscador con clave gratuita.
+
+Las claves son opcionales y van en variables de entorno, nunca en Git:
+
+| Variable | Para qué sirve |
+| --- | --- |
+| `CAMELLO_JSEARCH_KEY` | Clave de [JSearch](https://www.openwebninja.com/api/jsearch). El plan gratuito tiene 200 consultas al mes. |
+| `CAMELLO_JOOBLE_KEY` | Clave de [Jooble](https://jooble.org/api/about). |
+| `CAMELLO_JSEARCH_LIMIT`, `CAMELLO_JOOBLE_LIMIT` | Consultas por mes. Por defecto 185 y 60. |
+| `CAMELLO_JSEARCH_QUERIES`, `CAMELLO_JOOBLE_QUERIES` | Búsquedas que se rotan, separadas por punto y coma. |
+
+En Codespaces se crean en GitHub → Settings → Codespaces → Secrets, con acceso a este repositorio. Después hay que reiniciar el codespace. `python3 -m backend.providers.keyed` hace una prueba y dice cuántas ofertas son de LinkedIn. El cupo se reparte durante el mes y se conserva al reiniciar en `~/.config/camello/buscadores.json`. Antes de publicar Camello, revisa las condiciones de cada servicio y de los portales de origen.
+
+### Avisos
+
+La campana revisa el catálogo mientras Camello está abierto, cada hora por defecto. Solo avisa de ofertas nuevas que cumplen las preferencias: descarta las que piden más experiencia, matrícula CONTE, cargos de jefatura para quien empieza, bolsas universitarias y publicaciones de más de siete días. No envía correos. La configuración y la bandeja se guardan en el navegador (`lib/alerts.dart`).
+
 Para incorporar vacantes directamente desde un proveedor con autorización de redistribución, configura una exportación JSON privada mediante `CAMELLO_LINKEDIN_FEED`, `CAMELLO_COMPUTRABAJO_FEED`, `CAMELLO_MAGNETO_FEED` o `CAMELLO_ELEMPLEO_FEED`. Cada variable apunta a un archivo fuera del repositorio, que debe reemplazarse por el proveedor al actualizarse. El servidor admite exportaciones de hasta 10 MiB y con menos de 15 minutos de antigüedad. Cada objeto debe incluir `country: "CO"`, `title`, `company`, `location`, `published` (fecha ISO), `url` (ficha original), y los campos opcionales `expires`, `mode`, `contract`, `experience`, `education`, `category`, `salaryMin`, `salaryMax`, `currency` y `description`. Los importadores validan los enlaces y aplican el filtro de vigencia y la eliminación de duplicados. Los archivos y credenciales se mantienen fuera de Git.
 
 La integración de LinkedIn requiere una exportación autorizada. La cobertura del catálogo depende de los datos disponibles en los prestadores y las carteleras.
