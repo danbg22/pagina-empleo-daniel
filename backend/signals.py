@@ -187,7 +187,7 @@ REQUIREMENTS = {
     FIRST_CONTRACT: re.compile(r" no haber (?:tenido|firmado|realizado)(?: \w+){0,3} contratos? de aprendizaje "),
     CAMPUS: re.compile(r"(?!)"),
 }
-_OPTIONAL = re.compile(r" (?:deseable|preferible\w*|idealmente|opcional|valora\w*|plus|no (?:requiere|necesita|exige|es necesari[oa]))"
+_OPTIONAL = re.compile(r" (?:deseable|preferible\w*|ideal(?:mente)?|opcional|valora\w*|plus|no (?:requiere|necesita|exige|es necesari[oa]))"
                        r"(?: \w+){0,5}$")
 
 _NUMBERS = {"un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "ocho": 8,
@@ -201,11 +201,11 @@ _EXPERIENCE = (
                r"|requerida|minima|minimo|de|al|menos|entre|en|el|cargo|desde))* " + _AMOUNT + " "),
 )
 # «Formación y experiencia: técnico electrónico. 2 años en mantenimiento». Solo vale si «experiencia» está cerca.
-_NEARBY = re.compile(r" (?:experiencia|experience)(?: \w+){0,18} " + _AMOUNT
+_NEARBY = re.compile(r"(?<! sin) (?:experiencia|experience)(?: \w+){0,18}? " + _AMOUNT
                      + r" (?:(?:en|in) (?!el mercado|el pais|la industria|colombia|the market)|(?:como|as|realizando|desempenando\w*|trabajando|ejerciendo) )")
 _DURATION = re.compile(r" (?:contrato|contract|duracion|ultimos|vigencia|garantia|edad|plazo|durante)(?: \w+){0,4}$")
 # «Empresa con 20 años de experiencia» habla del empleador.
-_EMPLOYER = re.compile(r" (?:empresas?|compania|organizacion|trayectoria|contamos|somos|tenemos|lider|grupo|we|company)(?: \w+){0,6}$")
+_EMPLOYER = re.compile(r"(?<! administracion de) (?:empresas?|compania|organizacion|trayectoria|contamos|somos|tenemos|lider|grupo|we|company)(?: \w+){0,6}$")
 
 
 def experience(text):
