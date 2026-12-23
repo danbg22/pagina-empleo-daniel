@@ -81,7 +81,11 @@ class Details extends StatefulWidget {
     required this.onChange,
     required this.toggle,
     required this.today,
+    this.hide,
   });
+
+  /// Retira la oferta de los listados. Recibe el mensaje de confirmación.
+  final ValueChanged<String>? hide;
   final Job job;
   final Notebook book;
   final JobApi api;
@@ -139,8 +143,52 @@ class _DetailsState extends State<Details> {
 
   void apply(Json link) {
     final url = link['url'] as String;
-    if (allowedJobUrl(url)) openLink(context, Uri.parse(url));
+    if (!allowedJobUrl(url)) return;
+    openLink(context, Uri.parse(url));
+    setState(() => visited = true);
   }
+
+  bool visited = false;
+
+  void discard(String message) {
+    Navigator.of(context).pop();
+    widget.hide!(message);
+  }
+
+  /// Al volver del portal se pregunta por lo que solo la persona pudo ver.
+  Widget followUp() => Container(
+    margin: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.all(14),
+    decoration: const BoxDecoration(color: mint, borderRadius: smallCorners),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('¿Cómo te fue con esta oferta?', style: type(14.5, heavy)),
+        gap,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton(
+              onPressed: () => change(() {
+                book.track(j, applicationSteps.first);
+                visited = false;
+              }),
+              child: const Text('Me postulé'),
+            ),
+            OutlinedButton(
+              onPressed: () => discard('Oferta cerrada, ya no la verás.'),
+              child: const Text('Ya no está disponible'),
+            ),
+            OutlinedButton(
+              onPressed: () => discard('Oferta ocultada.'),
+              child: const Text('No cumplo o no me interesa'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -186,6 +234,19 @@ class _DetailsState extends State<Details> {
                     gap,
                   ],
                   _Conditions(j),
+                  if (j.requires.isNotEmpty) ...[
+                    Text('Revisa antes de postularte', style: type(15, heavy)),
+                    gap,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final item in j.requires)
+                          Fact(Icons.rule_rounded, item, highlight: true),
+                      ],
+                    ),
+                    space,
+                  ],
                   line,
                   space,
                   Text('Sobre el empleo', style: type(17, heavy)),
@@ -326,8 +387,20 @@ class _DetailsState extends State<Details> {
             ),
           ),
           space,
+          if (visited && current == null && widget.hide != null) followUp(),
           Row(
             children: [
+              if (widget.hide != null) ...[
+                OutlinedButton(
+                  key: const ValueKey('hide'),
+                  onPressed: () => discard('Oferta ocultada.'),
+                  child: const Tooltip(
+                    message: 'Ocultar esta oferta',
+                    child: Icon(Icons.visibility_off_outlined),
+                  ),
+                ),
+                gap,
+              ],
               OutlinedButton(
                 onPressed: links.isEmpty
                     ? null

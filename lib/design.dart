@@ -558,6 +558,9 @@ class JobCard extends StatelessWidget {
                 Fact(Icons.work_outline_rounded, job.experienceLabel),
               if (job.field('education').isNotEmpty)
                 Fact(Icons.school_outlined, job.field('education')),
+              if (note == null)
+                for (final item in job.requires.take(2))
+                  Fact(Icons.rule_rounded, item),
             ],
           ),
           const SizedBox(height: 16),

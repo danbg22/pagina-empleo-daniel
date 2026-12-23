@@ -57,7 +57,10 @@ void main() {
       'Acepta recién graduados',
       'En Girón',
     ]);
-    expect(found.first.cautions, ['Confirma si te reciben antes del grado']);
+    expect(found.first.cautions, [
+      'Confirma si te reciben antes del grado',
+      'Confirma la experiencia que pide',
+    ]);
   });
 
   test('descarta cargos lejanos en experiencia, nivel o afinidad', () {
@@ -94,7 +97,10 @@ void main() {
     );
     expect(
       fit(job('Ingeniero', {...base, 'experience': null}), me, today)!.cautions,
-      ['No informa cuánta experiencia pide'],
+      [
+        'Confirma si te reciben antes del grado',
+        'No informa cuánta experiencia pide',
+      ],
     );
     expect(
       fit(
@@ -102,7 +108,7 @@ void main() {
         me,
         today,
       )!.cautions,
-      isEmpty,
+      ['Confirma si te reciben antes del grado'],
     );
     me.anywhere = false;
     expect(fit(job('Ingeniero', base), me, today), isNull);
@@ -129,6 +135,55 @@ void main() {
       stages: {graduated},
     );
     expect(fit(practice, done, today), isNull);
+  });
+
+  test('avisa de requisitos que excluyen y de ofertas antiguas', () {
+    final base = {
+      'careers': ['Ingeniería Mecatrónica'],
+      'skills': ['PLC', 'SCADA'],
+    };
+    final card = job('Ingeniero', {
+      ...base,
+      'requires': ['Tarjeta profesional'],
+    });
+    expect(fit(card, profile(), today), isNull);
+    final done = profile()
+      ..stages.clear()
+      ..stages.add(graduated);
+    expect(
+      fit(card, done, today)!.cautions,
+      contains('Exige tarjeta profesional'),
+    );
+    final technician = fit(
+      job('Técnico', {
+        ...base,
+        'requires': ['Matrícula CONTE o CONALTEL'],
+        'published': '2026-11-30',
+      }),
+      profile(),
+      today,
+    )!;
+    expect(
+      technician.cautions,
+      containsAll([
+        'Exige matrícula CONTE o CONALTEL',
+        'Publicada hace 22 días: puede haber cerrado',
+      ]),
+    );
+    expect(
+      technician.score,
+      lessThan(fit(job('Técnico', base), profile(), today)!.score),
+    );
+  });
+
+  test('solo afirma que no pide experiencia si el texto lo dice', () {
+    expect(job('Auxiliar').experienceLabel, 'Experiencia por confirmar');
+    expect(
+      job('Auxiliar', {
+        'accepts': ['Sin experiencia'],
+      }).experienceLabel,
+      'Sin experiencia',
+    );
   });
 
   test('conserva las preferencias e ignora valores desconocidos', () {

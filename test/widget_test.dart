@@ -221,6 +221,17 @@ void main() {
     expect(find.byType(JobCard), findsNWidgets(2));
     expect(find.textContaining('Menciona Laboratorio'), findsWidgets);
   });
+  testWidgets('Oculta una oferta y permite recuperarla', (tester) async {
+    await start(tester, 1280);
+    final before = tester.widgetList(find.byType(JobCard)).length;
+    await tap(tester, find.text('Ver oferta').first);
+    await tap(tester, find.byKey(const ValueKey('hide')));
+    expect(find.byType(JobCard), findsNWidgets(before - 1));
+    await tap(tester, find.text('Historial'));
+    await tap(tester, find.textContaining('Volver a mostrar'));
+    await tap(tester, find.text('Buscar empleo'));
+    expect(find.byType(JobCard), findsNWidgets(before));
+  });
   testWidgets('Marca las ofertas abiertas y las añade al historial', (
     tester,
   ) async {

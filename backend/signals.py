@@ -174,6 +174,58 @@ def _find(groups, text, engineering=False):
     return found
 
 
+# Condiciones que descartan a muchas personas y que los portales dejan solo en el texto.
+CARD, TECHNICIAN, VEHICLE, HEIGHTS, FIRST_CONTRACT, CAMPUS = (
+    "Tarjeta profesional", "Matrícula CONTE o CONALTEL", "Vehículo o moto propia", "Curso de alturas",
+    "Sin contrato de aprendizaje previo", "Bolsa de empleo de una universidad",
+)
+REQUIREMENTS = {
+    CARD: re.compile(r" (?:tarjeta|matricula) profesional(?! (?:\w+ ){0,3}(?:conte|conaltel)\b)"),
+    TECHNICIAN: re.compile(r" (?:conte|conaltel) "),
+    VEHICLE: re.compile(r" (?:vehiculo|moto|motocicleta|carro) propi[oa] | (?:tener|contar con|poseer) (?:moto|vehiculo) "),
+    HEIGHTS: re.compile(r" (?:curso|certificad\w*|trabajo)(?: \w+){0,4} (?:en )?alturas "),
+    FIRST_CONTRACT: re.compile(r" no haber (?:tenido|firmado|realizado)(?: \w+){0,3} contratos? de aprendizaje "),
+    CAMPUS: re.compile(r"(?!)"),
+}
+_OPTIONAL = re.compile(r" (?:deseable|preferible\w*|idealmente|opcional|valora\w*|plus|no (?:requiere|necesita|exige|es necesari[oa]))"
+                       r"(?: \w+){0,5}$")
+
+_NUMBERS = {"un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "ocho": 8,
+            "diez": 10, "doce": 12, "dieciocho": 18, "veinticuatro": 24, "one": 1, "two": 2, "three": 3,
+            "four": 4, "five": 5}
+_AMOUNT = (r"(?P<n>\d{1,2}|" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + r")"
+           r"(?: (?:\d{1,2}|(?:a|y|o|to) \d{1,2}(?: \d)?))? (?P<unit>anos?|mes(?:es)?|years?|months?)")
+_EXPERIENCE = (
+    re.compile(r" " + _AMOUNT + r"(?: \w+){0,3} (?:experiencia|experience) "),
+    re.compile(r" experiencia(?: (?:general|especifica|laboral|profesional|relacionada|comprobable|certificada|certificable"
+               r"|requerida|minima|minimo|de|al|menos|entre|en|el|cargo|desde))* " + _AMOUNT + " "),
+)
+# «Empresa con 20 años de experiencia» habla del empleador.
+_EMPLOYER = re.compile(r" (?:empresas?|compania|organizacion|trayectoria|contamos|somos|tenemos|lider|grupo|we|company)(?: \w+){0,6}$")
+
+
+def experience(text):
+    """Meses mínimos que pide el texto, o None si no lo dice con claridad."""
+    plain = _plain(text)
+    found = []
+    for pattern in _EXPERIENCE:
+        for match in pattern.finditer(plain):
+            before = plain[:match.start()]
+            if _EMPLOYER.search(before) or _OPTIONAL.search(before) or before.endswith((" menos de", " hasta")):
+                continue
+            number = match["n"]
+            amount = int(number) if number.isdigit() else _NUMBERS[number]
+            months = amount * (12 if match["unit"][0] in "ay" else 1)
+            if months <= 120:
+                found.append(months)
+    return min(found) if found else None
+
+
+def requirements(plain):
+    return [label for label, pattern in REQUIREMENTS.items()
+            if any(not _OPTIONAL.search(plain[:m.start()]) for m in pattern.finditer(plain))]
+
+
 def read(title, text=""):
     """Devuelve solo las señales presentes, para no alargar el catálogo."""
     plain = _plain(f"{title} . {text}")
@@ -181,13 +233,14 @@ def read(title, text=""):
         "careers": _find(CAREERS, plain, " ingenier" in plain or " engineer" in plain),
         "skills": _find(SKILLS, plain),
         "accepts": _find(STAGES, plain),
+        "requires": requirements(plain),
     }
     return {key: labels for key, labels in result.items() if labels}
 
 
 def valid(value):
     """Filtra señales de un conector a las etiquetas conocidas."""
-    known = {"careers": CAREERS, "skills": SKILLS, "accepts": STAGES}
+    known = {"careers": CAREERS, "skills": SKILLS, "accepts": STAGES, "requires": REQUIREMENTS}
     if not isinstance(value, dict):
         return {}
     return {key: [x for x in value[key] if x in labels] for key, labels in known.items()

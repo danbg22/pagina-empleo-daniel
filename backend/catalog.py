@@ -270,6 +270,10 @@ def prepare(source, rows):
         if _only_title(item):
             continue
         item.update(signals.valid(row["signals"]) if "signals" in row else signals.read(title, description))
+        if source != colombia.SOURCE and not item.get("experience") and not item.get("practice"):
+            months = signals.experience(description)
+            if months:
+                item["experience"] = colombia._experience(months)
         item["source"] = source
         item.setdefault("publisher", source)
         if source == colombia.SOURCE:

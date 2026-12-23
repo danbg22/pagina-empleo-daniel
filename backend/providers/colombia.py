@@ -57,6 +57,10 @@ _NOT_JOB = re.compile(
 )
 
 
+# elempleo.com aloja bolsas de universidades que pueden atender solo a su comunidad.
+_CAMPUS = re.compile(r"/co/sitio-empresarial/(?:[^/]*(?:universi|unidades-tecnologicas|politecnic)[^/]*|uis|unab|upb|udes|uts)/")
+
+
 class _Results(list):
     failed: tuple[str, ...] = ()
 
@@ -83,12 +87,27 @@ def _repair(match) -> str:
         return match[0]
 
 
+# El SPE entrega algunas mayúsculas con el segundo byte perdido («PRÃ\ufffdCTICA»).
+# Solo «Á» e «Í» caen en ese caso.
+_LOST = re.compile(r"(\w*)[Ãã]\ufffd(?=(\w*))")
+
+
+def _restore(match) -> str:
+    before, after = _fold(match[1].casefold()), _fold(match[2].casefold())
+    acute_i = (not after or after[0] in "aos" and not after.startswith("st")
+               or before.endswith(("veh", "log", "tecnolog", "qu", "pol", "cl", "cr")) or before == "f")
+    letter = "Í" if acute_i else "Á"
+    return match[1] + (letter if match[1].isupper() or not match[1] else letter.lower())
+
+
 def _text(value) -> str:
     if not isinstance(value, str):
         return ""
     if any(marker in value for marker in ("Ã", "â€", "Â", "ðŸ")):
         # Corregir tramo por tramo: un mismo título puede traer texto bueno y dañado.
         value = re.sub(r"[^\x00-\x7f]+", _repair, value)
+    if "\ufffd" in value:
+        value = _LOST.sub(_restore, value)
     return " ".join(value.split())
 
 
@@ -260,6 +279,13 @@ def _job(row: dict, today: date) -> dict | None:
         # La descripción completa no se conserva. Solo lo que sirve para recomendar.
         "signals": signals.read(title, description),
     }
+    if publisher == "elempleo.com" and _CAMPUS.match(urlsplit(url).path):
+        job["signals"].setdefault("requires", []).append(signals.CAMPUS)
+    # Varios portales informan 0 meses y piden años en la descripción.
+    if not row.get("MESES_EXPERIENCIA_CARGO"):
+        months = signals.experience(description)
+        if months:
+            job["experience"] = _experience(months)
     # El indicador PLAZA_PRACTICA solo lo diligencian algunos prestadores.
     practice = classify(title, declared=row.get("PLAZA_PRACTICA") == 1,
                         text=description if row.get("MESES_EXPERIENCIA_CARGO") == 0 else "")

@@ -115,7 +115,11 @@ class _HomeState extends State<Home> {
     }
     final profile = me;
     if (profile.ready) {
-      final found = rankFor(suggestions.pool, profile, suggestions.today);
+      final found = rankFor(
+        suggestions.pool.where((job) => !book.hidden.contains(job.id)),
+        profile,
+        suggestions.today,
+      );
       setState(() {
         matches = [for (final item in found) item.job];
         fits = {for (final item in found) item.job.id: item};
@@ -134,7 +138,7 @@ class _HomeState extends State<Home> {
         book.recent,
         profession,
         suggestions.today,
-      ),
+      ).where((job) => !book.hidden.contains(job.id)).toList(),
     );
   }
 
@@ -211,6 +215,7 @@ class _HomeState extends State<Home> {
         }
         restoreBookmarks(results.jobs);
       });
+      unawaited(syncSaved());
       if (tab == 4) refreshMatches();
       if (!ok) {
         notice(
@@ -308,6 +313,54 @@ class _HomeState extends State<Home> {
     }
   }
 
+  /// Oculta una oferta cerrada o que no interesa, con opción de deshacer.
+  void hideOffer(Job job, String message) {
+    final saved = book.saved.containsKey(job.id);
+    book.hide(job.id);
+    comparison.remove(job.id);
+    persist();
+    refreshMatches();
+    notice(
+      context,
+      saved ? '$message Sigue en Guardados.' : message,
+      action: SnackBarAction(
+        label: 'Deshacer',
+        textColor: lime,
+        onPressed: () => showAgain([job.id]),
+      ),
+    );
+  }
+
+  void showAgain(Iterable<String> ids) {
+    if (!mounted) return;
+    book.hidden.removeAll(ids.toList());
+    persist();
+    refreshMatches();
+  }
+
+  /// Sube lo que se guardó mientras el servidor no respondía.
+  Future<void> syncSaved() async {
+    if (guest) return;
+    final pending = book.saved.keys
+        .where((id) => !profileIds.contains(id))
+        .toList();
+    for (final id in pending) {
+      try {
+        await widget.account.post('bookmark', {
+          'uid': book.uid,
+          'id': id,
+          'save': true,
+        });
+        if (!mounted) return;
+        profileIds.add(id);
+        book.synced.add(id);
+      } catch (_) {
+        return;
+      }
+    }
+    if (pending.isNotEmpty) await persist();
+  }
+
   Future<String> toggleOffer(Job job) async {
     if (guest) {
       notice(
@@ -342,7 +395,13 @@ class _HomeState extends State<Home> {
       await persist();
       return add ? 'Oferta guardada' : 'Oferta eliminada de Guardados';
     } catch (e) {
-      return e is StateError ? e.message : 'No se pudo actualizar Guardados.';
+      if (e is StateError) return e.message;
+      if (!mounted) return '';
+      if (!add) return 'El servidor no responde. Inténtalo más tarde.';
+      // Sin conexión con el servidor, la ficha queda aquí hasta la próxima entrada.
+      book.saveJob(job);
+      await persist();
+      return 'Guardada en este navegador. El servidor no responde y se sincronizará cuando vuelvas a entrar.';
     } finally {
       saving.remove(job.id);
     }
@@ -389,6 +448,7 @@ class _HomeState extends State<Home> {
       Details(
         job: job,
         toggle: toggleOffer,
+        hide: (message) => hideOffer(job, message),
         book: book,
         api: widget.api,
         onChange: () {
@@ -438,6 +498,7 @@ class _HomeState extends State<Home> {
       sort,
       viewed,
       viewed == 'Todas' ? 0 : seen.length,
+      book.hidden.length,
     );
     if (key != _filteredFor) {
       _filtered = _select();
@@ -458,6 +519,7 @@ class _HomeState extends State<Home> {
     final candidates = results.jobs
         .where(
           (job) =>
+              !book.hidden.contains(job.id) &&
               filters.matches(job, results.today, ignoreOrigins: true) &&
               (viewed == 'Todas' ||
                   (viewed == 'Vistas') == seen.contains(job.id)),
@@ -788,6 +850,19 @@ class _HomeState extends State<Home> {
                     style: type(12.5, medium, muted),
                   ),
                   space,
+                  if (tab == 3 && book.hidden.isNotEmpty) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () => showAgain(book.hidden),
+                        icon: const Icon(Icons.visibility_outlined, size: 18),
+                        label: Text(
+                          'Volver a mostrar ${countLabel(book.hidden.length)} ocultas',
+                        ),
+                      ),
+                    ),
+                    space,
+                  ],
                   if (tab == 1 && book.searches.isNotEmpty) ...[
                     ExpansionTile(
                       leading: const Icon(

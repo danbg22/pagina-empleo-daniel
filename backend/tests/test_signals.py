@@ -20,6 +20,9 @@ class SignalsTest(unittest.TestCase):
         self.assertEqual(set(skills), set(signals.SKILLS))
         for label in signals.STAGES:
             self.assertIn(f"'{label}'", source)
+        for label in signals.REQUIREMENTS:
+            if label != signals.CAMPUS:
+                self.assertIn(f"'{label}'", source)
 
     def test_reads_careers_skills_and_stages(self):
         found = signals.read("Ingeniero junior", (
@@ -46,6 +49,43 @@ class SignalsTest(unittest.TestCase):
         self.assertEqual(signals.valid({"skills": ["PLC", "Otra", 3], "careers": "x", "extra": ["PLC"]}),
                          {"skills": ["PLC"]})
         self.assertEqual(signals.valid(None), {})
+
+
+    def test_reads_the_experience_written_in_the_text(self):
+        for text, months in {
+            "Mínimo un (1) año de experiencia en labores": 12,
+            "EXPERIENCIA: 18 meses (en mantenimiento)": 18,
+            "Entre 1 y 2 años de experiencia en el sector": 12,
+            "De 0 a 1.5 años de experiencia": 0,
+            "Experiencia general mínima de 4 años y experiencia específica mínima de 2 años": 24,
+            "5+ years of experience with Python": 60,
+            "Empresa colombiana con más de 9 años de experiencia": None,
+            "Deseable 1 año de experiencia": None,
+            "Edad entre 25 y 35 años": None,
+        }.items():
+            self.assertEqual(signals.experience(text), months, text)
+
+    def test_text_corrects_an_unreported_experience(self):
+        row = dict(DESCRIPCION_VACANTE="Se requieren 2 años de experiencia en plantas.")
+        job = spe._job(record(**row, MESES_EXPERIENCIA_CARGO=0), date(2026, 5, 4))
+        self.assertEqual(job["experience"], "2 años")
+        job = spe._job(record(**row, MESES_EXPERIENCIA_CARGO=6), date(2026, 5, 4))
+        self.assertEqual(job["experience"], "6 meses")
+
+    def test_reads_requirements_unless_optional(self):
+        for text, expected in {
+            "Contar con tarjeta profesional CONTE o CONALTEL": [signals.TECHNICIAN],
+            "Tarjeta profesional vigente y moto propia": [signals.CARD, signals.VEHICLE],
+            "Deseable contar con matrícula CONTE": None,
+            "Curso avanzado de trabajo seguro en alturas": [signals.HEIGHTS],
+            "No haber tenido contrato de aprendizaje anteriormente": [signals.FIRST_CONTRACT],
+        }.items():
+            self.assertEqual(signals.read("Cargo", text).get("requires"), expected, text)
+
+    def test_restores_letters_lost_by_the_source(self):
+        for text, expected in {"PRÃ\ufffdCTICA ELECTROMECÃ\ufffdNICA": "PRÁCTICA ELECTROMECÁNICA",
+                               "VEHÃ\ufffdCULO": "VEHÍCULO", "INGENIERÃ\ufffdA": "INGENIERÍA"}.items():
+            self.assertEqual(spe._text(text), expected)
 
 
 if __name__ == "__main__":

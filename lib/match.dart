@@ -333,6 +333,31 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
   final reasons = <String>[], cautions = <String>[];
   var score = 0;
 
+  final requires = job.requires;
+  final titled =
+      me.stages.isEmpty ||
+      me.stages.contains(graduated) ||
+      me.stages.contains(postgraduate) &&
+          !me.stages.contains(finished) &&
+          !me.stages.contains(studying);
+  // La tarjeta se tramita con el título. Antes del grado no hay cómo cumplir.
+  if (requires.contains('Tarjeta profesional') && !titled) return null;
+  for (final item in requires) {
+    final (penalty, text) = switch (item) {
+      'Tarjeta profesional' => (0, 'Exige tarjeta profesional'),
+      'Matrícula CONTE o CONALTEL' => (16, 'Exige matrícula CONTE o CONALTEL'),
+      'Vehículo o moto propia' => (6, 'Pide vehículo o moto propia'),
+      'Curso de alturas' => (6, 'Pide curso de trabajo en alturas'),
+      'Sin contrato de aprendizaje previo' => (
+        0,
+        'Solo si no has tenido contrato de aprendizaje',
+      ),
+      _ => (8, 'Bolsa de una universidad: puede ser solo para su comunidad'),
+    };
+    score -= penalty;
+    cautions.add(text);
+  }
+
   final direct = careers.contains(me.career);
   final related = [
     for (final family in _families)
@@ -375,11 +400,15 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
   if (open.isNotEmpty) {
     score += 14;
     reasons.add('Acepta ${_join(open.map((s) => s.toLowerCase()).toList())}');
-    if (open.length == 1 &&
-        open.first == 'Recién graduados' &&
-        !me.stages.contains(graduated)) {
-      cautions.add('Confirma si te reciben antes del grado');
-    }
+  }
+
+  // Los portales oficiales cruzan el nivel de estudio con el de la hoja de vida.
+  if (!titled &&
+      !job.isPractice &&
+      !open.any((e) => e != 'Recién graduados' && e != 'Sin experiencia') &&
+      (open.contains('Recién graduados') ||
+          job.field('education') == 'Universitario')) {
+    cautions.add('Confirma si te reciben antes del grado');
   }
 
   final required = _required(job);
@@ -387,7 +416,10 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
     score += 4;
     cautions.add('No informa cuánta experiencia pide');
   } else if (required <= me.months) {
-    score += 10;
+    final confirmed =
+        required > 0 || job.isPractice || accepts.contains('Sin experiencia');
+    score += confirmed ? 10 : 6;
+    if (!confirmed) cautions.add('Confirma la experiencia que pide');
   } else {
     final gap = required - me.months;
     final penalty = gap <= 6
@@ -447,7 +479,14 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
     score -= 6;
   }
   final published = job.published;
-  if (published != null && today.difference(published).inDays <= 7) score += 4;
+  if (published != null) {
+    final days = today.difference(published).inDays;
+    if (days <= 7) score += 4;
+    if (days > 15) {
+      score -= 5;
+      cautions.add('Publicada hace $days días: puede haber cerrado');
+    }
+  }
 
   if (score < 35) return null;
   return Fit(job, score.clamp(0, 99), reasons, cautions);

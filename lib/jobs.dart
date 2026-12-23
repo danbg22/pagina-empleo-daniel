@@ -208,8 +208,18 @@ class Job {
     return experienceGroups[months < 48 ? 2 : 3];
   }
 
+  List<String> labels(String key) =>
+      (data[key] as List? ?? const []).cast<String>();
+
+  /// Tarjeta profesional, vehículo y otras condiciones que excluyen.
+  List<String> get requires => labels('requires');
+
+  /// «0 meses» suele ser un campo sin diligenciar. Solo se afirma que no pide
+  /// experiencia cuando el texto también lo dice.
   String get experienceLabel => field('experience') == '0 meses reportados'
-      ? noExperience
+      ? isPractice || labels('accepts').contains(noExperience)
+            ? noExperience
+            : 'Experiencia por confirmar'
       : field('experience');
 
   late final String area = () {
@@ -569,6 +579,17 @@ class Notebook {
 
   /// Preferencias de «Ofertas para mí». No se envían al servidor.
   Json? preferences;
+  /// Ofertas que la persona ocultó por estar cerradas o no interesarle.
+  final hidden = <String>{};
+  static const hiddenLimit = 2000;
+
+  void hide(String id) {
+    hidden
+      ..remove(id)
+      ..add(id);
+    if (hidden.length > hiddenLimit) hidden.remove(hidden.first);
+  }
+
   final views = <String>{};
   final history = <String, Job>{};
   static const historyLimit = 100;
@@ -606,6 +627,7 @@ class Notebook {
       recent.addAll((json['recent'] as List? ?? []).cast<Json>().take(12));
       searches.addAll((json['searches'] as List).cast<Json>());
       views.addAll((json['views'] as List? ?? []).cast<String>());
+      hidden.addAll((json['hidden'] as List? ?? []).cast<String>());
       return true;
     } catch (_) {
       return false;
@@ -629,6 +651,7 @@ class Notebook {
     }
     preferences ??= other.preferences;
     views.addAll(other.views);
+    hidden.addAll(other.hidden);
     other.history.values.forEach(recordView);
   }
 
@@ -661,6 +684,7 @@ class Notebook {
           'recent': recent,
           'preferences': ?preferences,
           'views': views.toList(),
+          if (hidden.isNotEmpty) 'hidden': hidden.toList(),
           // Limita el tamaño de las fichas que solo devolvió la búsqueda.
           'history': [
             for (final job in history.values)
