@@ -579,6 +579,7 @@ class Notebook {
 
   /// Preferencias de «Ofertas para mí». No se envían al servidor.
   Json? preferences;
+
   /// Ofertas que la persona ocultó por estar cerradas o no interesarle.
   final hidden = <String>{};
   static const hiddenLimit = 2000;
