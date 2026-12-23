@@ -200,6 +200,10 @@ _EXPERIENCE = (
     re.compile(r" experiencia(?: (?:general|especifica|laboral|profesional|relacionada|comprobable|certificada|certificable"
                r"|requerida|minima|minimo|de|al|menos|entre|en|el|cargo|desde))* " + _AMOUNT + " "),
 )
+# «Formación y experiencia: técnico electrónico. 2 años en mantenimiento». Solo vale si «experiencia» está cerca.
+_NEARBY = re.compile(r" (?:experiencia|experience)(?: \w+){0,18} " + _AMOUNT
+                     + r" (?:(?:en|in) (?!el mercado|el pais|la industria|colombia|the market)|(?:como|as|realizando|desempenando\w*|trabajando|ejerciendo) )")
+_DURATION = re.compile(r" (?:contrato|contract|duracion|ultimos|vigencia|garantia|edad|plazo|durante)(?: \w+){0,4}$")
 # «Empresa con 20 años de experiencia» habla del empleador.
 _EMPLOYER = re.compile(r" (?:empresas?|compania|organizacion|trayectoria|contamos|somos|tenemos|lider|grupo|we|company)(?: \w+){0,6}$")
 
@@ -215,6 +219,13 @@ def experience(text):
                 continue
             number = match["n"]
             amount = int(number) if number.isdigit() else _NUMBERS[number]
+            months = amount * (12 if match["unit"][0] in "ay" else 1)
+            if months <= 120:
+                found.append(months)
+    for match in () if found else _NEARBY.finditer(plain):
+        before = plain[:match.start("n") - 1]
+        if not any(rule.search(before) for rule in (_EMPLOYER, _OPTIONAL, _DURATION)):
+            amount = int(match["n"]) if match["n"].isdigit() else _NUMBERS[match["n"]]
             months = amount * (12 if match["unit"][0] in "ay" else 1)
             if months <= 120:
                 found.append(months)

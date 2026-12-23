@@ -61,6 +61,10 @@ class SignalsTest(unittest.TestCase):
             "5+ years of experience with Python": 60,
             "Empresa colombiana con más de 9 años de experiencia": None,
             "Deseable 1 año de experiencia": None,
+            "Formación Academica y Experiencia Técnico Electrónico o afines. 2 años en mantenimiento de equipos": 24,
+            "Experiencia: 6 meses como auxiliar": 6,
+            "Sin experiencia. Contrato de 1 año en Bogotá": None,
+            "Contamos con experiencia y llevamos 20 años en el mercado": None,
             "Edad entre 25 y 35 años": None,
         }.items():
             self.assertEqual(signals.experience(text), months, text)
