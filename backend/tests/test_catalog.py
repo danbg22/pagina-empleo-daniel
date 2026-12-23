@@ -413,7 +413,7 @@ class ServerTest(unittest.TestCase):
 
     def test_rejects_unsupported_query_formats(self):
         for value in ("q=a&q=b", "q=&q=a", "q=%FF", "q=abc%00", "x=a", "x=",
-                      "q=" + "x" * 91, "city=" + "y" * 61, "page=0", "page=-1",
+                      "q=" + "x" * 201, "city=" + "y" * 61, "page=0", "page=-1",
                       "page=abc", "page=21", "page=1&page=2"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 server.parameters(value)

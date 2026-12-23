@@ -623,10 +623,30 @@ class _HomeState extends State<Home> {
                   ),
                   const SizedBox(height: 22),
                   toolbar(listings.length, width < 750),
-                  if (results.error != null) alert(results.error!, retry: true),
-                  if (results.warning != null)
+                  if (results.interpretation.isNotEmpty) ...[
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.manage_search_rounded,
+                          color: teal,
+                          size: 20,
+                        ),
+                        gap,
+                        Expanded(
+                          child: Text(
+                            results.interpretation,
+                            style: type(13, bold, teal),
+                          ),
+                        ),
+                      ],
+                    ),
+                    space,
+                  ],
+                  if (results.error != null)
+                    alert(results.error!, retry: true)
+                  else if (results.warning != null)
                     alert(results.warning!, retry: true)
-                  else if (results.incomplete)
+                  else if (results.incomplete && !results.busy)
                     alert(
                       'Algunos portales no respondieron. Mostramos las ofertas disponibles.',
                     ),
@@ -642,7 +662,9 @@ class _HomeState extends State<Home> {
                     gap,
                     Text(
                       results.busy
-                          ? 'Buscando ofertas…'
+                          ? listings.isEmpty
+                                ? 'Consultando el catálogo…'
+                                : 'Buscando más coincidencias…'
                           : 'Consultando las demás fuentes…',
                       style: type(13, medium, muted),
                     ),
@@ -1021,9 +1043,13 @@ class _HomeState extends State<Home> {
         spacing: 12,
         children: [
           Text(
-            count == 0 && (results.busy || results.loading)
+            count > 0
+                ? countLabel(count)
+                : results.error != null
+                ? 'Búsqueda pendiente'
+                : results.busy || results.loading
                 ? 'Buscando ofertas…'
-                : countLabel(count),
+                : 'Sin coincidencias',
             style: type(narrow ? 21 : 24, heavy),
           ),
           Row(
@@ -1195,7 +1221,9 @@ class _HomeState extends State<Home> {
         gap,
         Text(
           [
-            'Prueba otro cargo o quita algún filtro.',
+            results.jobs.isNotEmpty
+                ? 'Hay ofertas que los filtros ocultan. Quita algún filtro para ver más resultados.'
+                : 'Prueba con una función, por ejemplo «atender clientes», o amplía la zona de búsqueda.',
             guest
                 ? 'Inicia sesión o crea un perfil para empezar.'
                 : 'Usa el marcador de una oferta para consultarla después.',

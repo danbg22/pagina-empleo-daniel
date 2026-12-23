@@ -333,7 +333,7 @@ class JobApi {
     if (response.statusCode != 200) {
       throw Exception(
         response.statusCode == 400
-            ? 'Revisa el texto de la búsqueda. Usa letras, números y signos comunes.'
+            ? 'Revisa la búsqueda. Usa hasta 200 caracteres y hasta 60 para la ciudad.'
             : 'No se pudo consultar el servidor. Inténtalo de nuevo.',
       );
     }
@@ -357,7 +357,7 @@ class SearchResults extends ChangeNotifier {
   List<Job> jobs = [];
   List<Json> sources = [];
   DateTime today = todayInColombia();
-  String query = '', city = '';
+  String query = '', city = '', interpretation = '';
   String? error, warning;
   bool busy = false, more = false, practices = false;
 
@@ -376,22 +376,26 @@ class SearchResults extends ChangeNotifier {
         DateTime.now().difference(_loaded!).inSeconds >= refreshSeconds) {
       return [];
     }
-    final words = fold(
-      query,
-    ).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    // Las frases, condiciones y abreviaturas técnicas se interpretan en el
+    // servidor. La vista previa solo puede asegurar coincidencias literales.
+    final word = fold(query);
+    if (word.isNotEmpty && !RegExp(r'^[a-z0-9]{3,}$').hasMatch(word)) {
+      return [];
+    }
     final place = switch (fold(city)) {
       'colombia' => '',
       'bogota dc' || 'bogota d.c.' || 'bogota, d.c.' => 'bogota',
       final other => other,
     };
+    final separators = RegExp(r'[^a-z0-9]+');
+    final location = RegExp('\\b${RegExp.escape(place)}(?![a-z0-9])');
     return _catalog.where((job) {
       if (practices && !job.isPractice || job.expired(today)) return false;
-      if (place.isNotEmpty && !fold(job.city).contains(place)) return false;
-      if (words.isEmpty) return true;
-      final text = fold(
-        '${job.title} ${job.company} ${job.portal} ${job.field("category")}',
-      );
-      return words.every(text.contains);
+      if (place.isNotEmpty && !location.hasMatch(fold(job.city))) return false;
+      if (word.isEmpty) return true;
+      return fold(
+        '${job.title} ${job.company} ${job.portal}',
+      ).split(separators).contains(word);
     }).toList();
   }
 
@@ -470,6 +474,7 @@ class SearchResults extends ChangeNotifier {
       query = term.trim();
       city = place.trim();
       this.practices = practices ?? this.practices;
+      interpretation = '';
       version = '';
       jobs = _preview();
       total = jobs.length;
@@ -500,6 +505,10 @@ class SearchResults extends ChangeNotifier {
       refreshSeconds = result['refreshSeconds'] as int? ?? refreshSeconds;
       today = DateTime.parse(result['date'] as String);
       warning = result['warning'] as String?;
+      if (!append) {
+        final summary = result['interpretation'];
+        interpretation = summary is String ? summary.trim() : '';
+      }
       final found = (result['jobs'] as List).cast<Json>().map(Job.new);
       if (append) {
         final ids = jobs.map((j) => j.id).toSet();

@@ -21,8 +21,9 @@ def parameters(url):
     if set(values) - {"q", "city", "page", "practices"} or any(len(v) != 1 for v in values.values()):
         raise ValueError()
     args = tuple(" ".join(values.get(k, [""])[0].split()) for k in ("q", "city"))
-    if any(len(v) > limit or re.search(r"[^\w .,#&+()/'áéíóúñü-]", v)
-           for v, limit in zip(args, (90, 60))):
+    if (len(args[0]) > 200 or len(args[1]) > 60
+            or any(not v.isprintable() for v in args)
+            or re.search(r"[^\w .,#&+()/'-]", args[1])):
         raise ValueError()
     page = int(values.get("page", ["1"])[0])
     if not 1 <= page <= 20:

@@ -22,6 +22,8 @@ class LocalApi implements JobApi {
     }
     queries.add(args!);
     return {
+      if (args['q'] == 'seguridad y salud para el trabajo')
+        'interpretation': 'SST y salud ocupacional',
       'date': '2026-12-15',
       'more': false,
       'sources': [
@@ -115,6 +117,20 @@ void main() {
     });
     return api;
   }
+
+  testWidgets('La consulta natural llega íntegra y se explica en móvil', (
+    tester,
+  ) async {
+    final api = await start(tester, 320);
+    final input = find.byKey(const ValueKey('career'));
+    expect(tester.widget<TextField>(input).maxLength, 200);
+    const query = 'seguridad y salud para el trabajo';
+    await tester.enterText(input, query);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(api.queries.last['q'], query);
+    expect(find.text('SST y salud ocupacional'), findsOneWidget);
+  });
 
   testWidgets('Detalle, salario, guardado y seguimiento de postulación', (
     tester,

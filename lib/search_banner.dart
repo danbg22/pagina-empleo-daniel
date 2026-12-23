@@ -78,8 +78,8 @@ class Criteria extends StatelessWidget {
         id: 'career',
         control: term,
         icon: Icons.search_rounded,
-        hint: 'Cargo, profesión o palabra',
-        limit: 90,
+        hint: small ? 'Cargo o función' : 'Describe el trabajo que buscas',
+        limit: 200,
       );
       final place = field(
         id: 'city',
@@ -165,6 +165,23 @@ class Criteria extends StatelessWidget {
                   ),
                   space,
                   bar,
+                  gap,
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.lightbulb_outline_rounded,
+                        color: aqua,
+                        size: 16,
+                      ),
+                      gap,
+                      Expanded(
+                        child: Text(
+                          'Prueba con «seguridad y salud para el trabajo» o «ventas sin experiencia en Cali».',
+                          style: type(12.5, medium, dim),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 14),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,

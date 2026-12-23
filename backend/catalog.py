@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from . import signals
+from .search import compile_query, document
 from .practices import KINDS, classify
 from .providers import colombia, corporate, international, partner, portales
 
@@ -288,15 +289,15 @@ def prepare(source, rows):
             )
         item["url"] = row["url"]
         item["id"] = hashlib.sha256(row["url"].encode()).hexdigest()[:24]
+        item["_index"] = document(item, row.get("_duties"), row.get("_code", ""))
         seen.add(item["url"])
         result.append(item)
     return result
 
 
-def _rank(job, wanted, end):
-    title = fold(job["title"])
-    matches = sum(word in title for word in wanted)
-    exact = bool(wanted) and title == " ".join(wanted)
+def _rank(job, relevance, end):
+    title = job["title"]
+    exact, matches = relevance
     age = (date.fromisoformat(end) - date.fromisoformat(job["published"])).days if job["published"] else 7
     details = sum(bool(job.get(k)) for k in ("contract", "mode", "education", "experience"))
     known = job["company"] != "Empresa no informada"
@@ -317,28 +318,25 @@ def _same_offer(other, job):
             or bool(job["description"] and job["description"] == other["description"]))
 
 
-def combine(rows, query="", city="", matched=(), *, window=None):
+def combine(rows, query="", city="", matched=(), *, window=None, plan=None):
     """Agrupa fichas coincidentes sin mezclar empleadores anónimos ni condiciones distintas."""
     window = window or _window()
-    wanted = fold(query).split()
-    city = fold(city)
+    plan = plan or compile_query(query, city)
     unique = {}
     for job in rows:
         if not _current(job, window):
             continue
-        if city and city not in fold(job["location"]):
+        if not plan.filters.accepts(job, window[1]):
             continue
-        if wanted and job["id"] not in matched:
-            text = fold(" ".join(job.get(k, "") for k in
-                        ("title", "company", "category", "publisher", "description")))
-            if not all(word in text for word in wanted):
-                continue
+        relevance = plan.relevance(job.get("_index") or document(job), job["id"] in matched)
+        if relevance is None:
+            continue
         previous = unique.get(job["id"])
         # Si el prestador entrega su propia ficha, preferirla sobre una copia
         # del mismo enlace recibida mediante un agregador.
         if previous is None or (job["source"] == job["publisher"]
                                 and previous[1]["source"] != previous[1]["publisher"]):
-            unique[job["id"]] = (_rank(job, wanted, window[1]), job)
+            unique[job["id"]] = (_rank(job, relevance, window[1]), job)
     ranked = list(unique.values())
     ranked.sort(key=lambda pair: pair[0])
 
@@ -351,6 +349,7 @@ def combine(rows, query="", city="", matched=(), *, window=None):
             other["links"].append(link)
             continue
         item = {**job, "links": [link]}
+        item.pop("_index", None)
         grouped[key] = item
         # A igualdad de coincidencia, dar a cada portal un turno por día
         # de ventaja. Una cartelera muy grande no monopoliza la primera página.
@@ -468,22 +467,21 @@ class Catalog:
             raise ValueError("Página inválida")
         extra = []
         warning = None
-        if fold(city) == "colombia":
-            city = ""
-        if fold(city) in ("bogota d.c.", "bogota, d.c.", "bogota dc"):
-            city = "Bogotá"
+        plan = compile_query(query, city)
+        city = plan.filters.city
+        practices = practices or plan.filters.practices
         more = True
 
         def read_page():
             find = colombia.search_practices if practices else colombia.search
-            rows = find(fetch, query, city, page)
+            rows = find(fetch, plan.provider, city, page)
             # No seguir ofreciendo páginas si ya no hay publicaciones recientes.
             return prepare(colombia.SOURCE, rows)
 
-        if query or city or page > 1:
+        if plan.provider or city or page > 1 or practices:
             with self.lock:
                 generation = self.generation[colombia.SOURCE]
-            key = ("search", generation, today(), query.casefold(), city.casefold(), page, practices)
+            key = ("search", generation, today(), plan.provider.casefold(), city.casefold(), page, practices)
             try:
                 extra = self.cache.load(key, read_page)
                 more = bool(extra)
@@ -512,7 +510,7 @@ class Catalog:
                                 status=status, publishers=publishers))
         if practices:
             rows = [item for item in rows if item.get("practice")]
-        jobs = combine(rows, query, city, {x["id"] for x in extra}, window=window)
+        jobs = combine(rows, matched={x["id"] for x in extra}, window=window, plan=plan)
         found = len(jobs)
         if found > 500:
             # El detalle se pide al abrir la oferta. Así caben miles en una respuesta.
@@ -520,7 +518,7 @@ class Catalog:
             jobs = [job if job["id"] in kept else {k: v for k, v in job.items() if k not in _DETAIL}
                     for job in jobs[:MAX_LISTED]]
         return dict(jobs=jobs, total=found, version=self.version(), sources=sources, warning=warning,
-                    refreshSeconds=self.REFRESH_SECONDS,
+                    refreshSeconds=self.REFRESH_SECONDS, interpretation=plan.interpretation,
                     date=window[1], more=page < 20 and more and (not warning or page > 1))
 
     def detail(self, job_id):

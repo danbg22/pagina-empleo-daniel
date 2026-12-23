@@ -141,6 +141,46 @@ void main() {
       },
     );
 
+    test(
+      'no anticipa fragmentos ni interpreta condiciones localmente',
+      () async {
+        final initial = state.search('', '');
+        api.responses.last.complete(result(['1']));
+        await initial;
+        for (final query in [
+          'lista',
+          'datos sin experiencia',
+          'datos en Cali',
+        ]) {
+          final request = state.search(query, '');
+          expect(state.jobs, isEmpty);
+          api.responses.last.complete(result([]));
+          await request;
+        }
+      },
+    );
+
+    test(
+      'conserva la interpretación al paginar y la borra al buscar',
+      () async {
+        final first = state.search('seguridad y salud para el trabajo', '');
+        api.responses.last.complete({
+          ...result(['1'], more: true),
+          'interpretation': 'SST',
+        });
+        await first;
+        expect(state.interpretation, 'SST');
+        final next = state.search('', '', append: true);
+        api.responses.last.complete(result(['2']));
+        await next;
+        expect(state.interpretation, 'SST');
+        final other = state.search('ventas', '');
+        expect(state.interpretation, isEmpty);
+        api.responses.last.complete(result([]));
+        await other;
+      },
+    );
+
     test('un error anterior no detiene la búsqueda vigente', () async {
       final old = state.search('Arquitectura', '');
       final current = state.search('Ventas', '');
