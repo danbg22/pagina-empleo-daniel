@@ -327,6 +327,10 @@ int? _required(Job job) {
 final _senior = RegExp(
   r'\b(senior|sr|ssr|lead|lider|jef[ea]|gerente|director\w*|coordinador\w*|manager|principal|head|especialista|architect|arquitecto de)\b',
 );
+// Solo para los avisos: mando de personal e idiomas poco habituales en Colombia.
+final _notAlerted = RegExp(
+  r'\b(supervisor[a]?|supervisores|finnish|swedish|danish|norwegian|dutch|german|polish|czech|hungarian|turkish|arabic|hebrew|hindi|japanese|korean|mandarin|chinese|vietnamese|thai|russian|ukrainian|greek|romanian|italian|french|aleman|frances|italiano|japones|coreano|holandes)\b',
+);
 final _inclusion = RegExp(r'discapacidad|\bpcd\b');
 final _openInclusion = RegExp(r'con (o|y) sin');
 
@@ -516,6 +520,7 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
           ? score >= 70
           : required <= me.months + 6 || open.isNotEmpty && required <= 12) &&
       !(beginner && _senior.hasMatch(title)) &&
+      !_notAlerted.hasMatch(title) &&
       !requires.any(
         (r) =>
             r == 'Matrícula CONTE o CONALTEL' ||

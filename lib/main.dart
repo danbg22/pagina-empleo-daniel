@@ -983,6 +983,10 @@ class _HomeState extends State<Home> {
                           style: type(14, medium, white),
                         ),
                         space,
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
                         FilledButton.icon(
                           key: const ValueKey('preferences'),
                           onPressed: preferences,
@@ -997,7 +1001,6 @@ class _HomeState extends State<Home> {
                                 : 'Personalizar con mi perfil',
                           ),
                         ),
-                        gap,
                         OutlinedButton.icon(
                           key: const ValueKey('linkedin'),
                           onPressed: showLinkedIn,
@@ -1007,6 +1010,8 @@ class _HomeState extends State<Home> {
                           ),
                           icon: const Icon(Icons.work_outline_rounded, size: 18),
                           label: const Text('Buscar en LinkedIn'),
+                        ),
+                          ],
                         ),
                       ],
                     ),

@@ -66,6 +66,8 @@ void main() {
         }),
         job('vieja', {'published': '2026-12-10'}),
         job('x', {'title': 'Coordinador de mantenimiento'}),
+        job('y', {'title': 'Supervisor de planta'}),
+        job('z', {'title': 'Finnish Tech Tester'}),
         job('seis', {'experience': '6 meses'}),
       ]),
       now,
