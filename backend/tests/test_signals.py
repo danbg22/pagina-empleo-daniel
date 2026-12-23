@@ -72,6 +72,11 @@ class SignalsTest(unittest.TestCase):
         job = spe._job(record(**row, MESES_EXPERIENCIA_CARGO=6), date(2026, 5, 4))
         self.assertEqual(job["experience"], "6 meses")
 
+    def test_official_months_arrive_multiplied_by_twelve(self):
+        for raw, expected in {0: 0, 72: 6, 144: 12, 432: 36, 999: None, None: None}.items():
+            self.assertEqual(spe._months({"MESES_EXPERIENCIA_CARGO": raw}, spe.SOURCE), expected)
+        self.assertEqual(spe._months({"MESES_EXPERIENCIA_CARGO": 24}, "Computrabajo"), 24)
+
     def test_reads_requirements_unless_optional(self):
         for text, expected in {
             "Contar con tarjeta profesional CONTE o CONALTEL": [signals.TECHNICIAN],

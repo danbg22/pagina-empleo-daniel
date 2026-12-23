@@ -58,7 +58,7 @@ _NOT_JOB = re.compile(
 
 
 # elempleo.com aloja bolsas de universidades que pueden atender solo a su comunidad.
-_CAMPUS = re.compile(r"/co/sitio-empresarial/(?:[^/]*(?:universi|unidades-tecnologicas|politecnic)[^/]*|uis|unab|upb|udes|uts)/")
+_CAMPUS = re.compile(r"/co/sitio-empresarial/(?:[^/]*(?:universi|unidades-tecnologicas|politecnic)[^/]*|uis|unab|upb|udes|uts|corhuila|uamerica)/")
 
 
 class _Results(list):
@@ -214,6 +214,19 @@ def _experience(months) -> str:
     return "1 año" if months == 12 else f"{months // 12} años"
 
 
+def _months(row, publisher):
+    """Meses exigidos. Las fichas propias del SPE llegan multiplicadas por doce.
+
+    Comparado el 23 de diciembre de 2026 con las fichas y con las descripciones:
+    «6 meses» figura como 72 y «36 meses» como 432. 999 es el tope del campo.
+    Los demás portales entregan el valor correcto.
+    """
+    months = row.get("MESES_EXPERIENCIA_CARGO")
+    if type(months) is not int or publisher != SOURCE:
+        return months
+    return months // 12 if months % 12 == 0 else None
+
+
 def _job(row: dict, today: date) -> dict | None:
     title = re.sub(r"^(PL\s*[-–—]|\$hNo Codigo vacante\$)\s*", "", _text(row.get("TITULO_VACANTE")))
     code = _text(row.get("CODIGO_VACANTE"))
@@ -275,14 +288,14 @@ def _job(row: dict, today: date) -> dict | None:
         "category": "" if sector.isdigit() else sector,
         "education": _EDUCATION.get(education, education),
         "contract": {"Término indefinido": "Indefinido", "Otra": ""}.get(contract, contract),
-        "experience": _experience(row.get("MESES_EXPERIENCIA_CARGO")),
+        "experience": _experience(_months(row, publisher)),
         # La descripción completa no se conserva. Solo lo que sirve para recomendar.
         "signals": signals.read(title, description),
     }
     if publisher == "elempleo.com" and _CAMPUS.match(urlsplit(url).path):
         job["signals"].setdefault("requires", []).append(signals.CAMPUS)
     # Varios portales informan 0 meses y piden años en la descripción.
-    if not row.get("MESES_EXPERIENCIA_CARGO"):
+    if job["experience"] in ("", "0 meses reportados"):
         months = signals.experience(description)
         if months:
             job["experience"] = _experience(months)
