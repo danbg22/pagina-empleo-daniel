@@ -105,6 +105,34 @@ class SessionHttpTest(unittest.TestCase):
             self.assertEqual(current["saved"], [JOB])
             self.assertEqual(current["views"], [JOB])
 
+    def test_local_reset_is_single_use_and_revokes_existing_sessions(self):
+        with TemporaryDirectory() as directory:
+            store = profiles.LocalProfiles(Path(directory) / "qa.sqlite3", os.urandom(32))
+            self.http.sessions = profiles.Sessions(store, "Local")
+            user, cookie = self.request("register", REGISTER)
+            _, other = self.request("login", LOGIN)
+            code = store.issue_reset(LOGIN["email"])
+            values = dict(email=LOGIN["email"], password="una clave diferente", code=code)
+            self.request("recover", values | {"email": "otro@example.invalid"}, expected=400)
+            self.request("recover", values | {"password": "corta"}, expected=400)
+            self.request("recover", values)
+            self.request("recover", values, expected=400)
+            for previous in (cookie, other):
+                self.assertIsNone(self.request("session", cookie=previous)[0]["user"])
+            self.request("login", LOGIN, expected=401)
+            new, _ = self.request("login", {"email": values["email"], "password": values["password"]})
+            self.assertEqual(new["user"]["uid"], user["user"]["uid"])
+            expired = store.issue_reset(values["email"])
+            with patch("backend.local_profiles.time.time", return_value=10**10):
+                self.request("recover", values | {"code": expired}, expected=400)
+
+    def test_firebase_reset_does_not_open_session_or_expose_result(self):
+        self.http.sessions = profiles.Sessions(self.store, "Firebase Auth")
+        self.store.request_reset.return_value = {"email": "oculto"}
+        self.request("recover", {"email": "incorrecto"}, expected=400)
+        self.assertEqual(self.request("recover", {"email": LOGIN["email"]}), ({}, None))
+        self.store.request_reset.assert_called_once_with(LOGIN["email"])
+
     def test_bookmarks_require_matching_session(self):
         data = {"id": JOB, "uid": "usuario1", "save": True}
         self.request("bookmark", data, expected=401)

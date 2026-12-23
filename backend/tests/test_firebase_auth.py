@@ -92,6 +92,12 @@ class FirebaseAuthTest(unittest.TestCase):
         self.call = transport.start()
         self.addCleanup(transport.stop)
 
+    def test_password_reset_checks_project_and_uses_fixed_action(self):
+        self.call.side_effect = [self.config, {}]
+        self.provider.request_reset(EMAIL)
+        self.call.assert_called_with(f"{fb._AUTH}/accounts:sendOobCode?key={KEY}",
+                                     {"requestType": "PASSWORD_RESET", "email": EMAIL})
+
     def test_wrong_web_project_stops_before_sending_personal_data(self):
         self.call.return_value = {"projectId": "otro"}
         with self.assertRaises(fb.FirebaseError):

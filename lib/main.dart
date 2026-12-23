@@ -1272,11 +1272,11 @@ class _HomeState extends State<Home> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(child: card(items[i])),
+                        Expanded(child: card(items[i], mosaic: true)),
                         const SizedBox(width: 14),
                         Expanded(
                           child: i + 1 < items.length
-                              ? card(items[i + 1])
+                              ? card(items[i + 1], mosaic: true)
                               : const SizedBox(),
                         ),
                       ],
@@ -1296,7 +1296,8 @@ class _HomeState extends State<Home> {
       '${me.skills.length} ${me.skills.length == 1 ? 'habilidad' : 'habilidades'}',
   ].join('  ·  ');
 
-  Widget card(Job job) => JobCard(
+  Widget card(Job job, {bool mosaic = false}) => JobCard(
+    mosaic: mosaic,
     job: job,
     saved: book.saved.containsKey(job.id),
     note: tab == 4 && fits[job.id] != null ? FitNote(fits[job.id]!) : null,

@@ -788,7 +788,15 @@ class _RegistrationState extends State<Registration> {
       error = message;
       invalid = target;
     });
-    if (target != null) focusFor(target)?.requestFocus();
+    if (target == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || invalid != target) return;
+      final node = focusFor(target);
+      node?.requestFocus();
+      if (node?.context != null) {
+        Scrollable.ensureVisible(node!.context!, alignment: .45);
+      }
+    });
   }
 
   bool validate() {
@@ -818,6 +826,19 @@ class _RegistrationState extends State<Registration> {
       return true;
     }
     return false;
+  }
+
+  Future<void> recover() async {
+    final address = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          RecoveryDialog(account: widget.account, initial: email.text.trim()),
+    );
+    if (!mounted || address == null) return;
+    email.text = address;
+    password.clear();
+    edited();
+    passwordFocus.requestFocus();
   }
 
   Future<void> send() async {
@@ -852,7 +873,8 @@ class _RegistrationState extends State<Registration> {
           email,
         );
       } else if (e is ProfileError && e.status == 401 && !widget.register) {
-        report('Revisa tu correo y contraseña e inténtalo de nuevo.', password);
+        password.clear();
+        report('Revisa el correo y vuelve a escribir la contraseña.', password);
       } else if (e is ProfileError) {
         report(e.message);
       } else {
@@ -882,6 +904,8 @@ class _RegistrationState extends State<Registration> {
       focusNode: focusFor(c),
       onChanged: (_) => edited(),
       textInputAction: secret ? TextInputAction.done : TextInputAction.next,
+      // Evita desconectar el teclado web al enviar con Enter.
+      onEditingComplete: secret ? () {} : null,
       onSubmitted: secret ? (_) => send() : null,
       style: type(14, medium),
       decoration: InputDecoration(
@@ -1008,6 +1032,14 @@ class _RegistrationState extends State<Registration> {
                             TextInputType.visiblePassword,
                             secret: true,
                           ),
+                          if (!create)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: busy ? null : recover,
+                                child: const Text('¿Olvidaste tu contraseña?'),
+                              ),
+                            ),
                           if (create) ...[
                             CheckboxListTile(
                               contentPadding: EdgeInsets.zero,
@@ -1080,4 +1112,180 @@ class _RegistrationState extends State<Registration> {
       ),
     );
   }
+}
+
+class RecoveryDialog extends StatefulWidget {
+  const RecoveryDialog({
+    super.key,
+    required this.account,
+    required this.initial,
+  });
+  final Account account;
+  final String initial;
+  @override
+  State<RecoveryDialog> createState() => _RecoveryDialogState();
+}
+
+class _RecoveryDialogState extends State<RecoveryDialog> {
+  late final email = TextEditingController(text: widget.initial);
+  final code = TextEditingController(), password = TextEditingController();
+  bool pending = false, done = false;
+  String error = '';
+  bool get local => widget.account.storage == 'Local';
+  bool get firebase => widget.account.storage == 'Firebase Auth';
+
+  @override
+  void dispose() {
+    email.dispose();
+    code.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    if (pending) return;
+    final address = email.text.trim();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
+      setState(() => error = 'Escribe un correo válido.');
+      return;
+    }
+    if (local &&
+        (code.text.trim().isEmpty ||
+            password.text.runes.length < 12 ||
+            password.text.runes.length > 128)) {
+      setState(
+        () => error =
+            'Ingresa el código y una contraseña de 12 a 128 caracteres.',
+      );
+      return;
+    }
+    setState(() {
+      pending = true;
+      error = '';
+    });
+    try {
+      await widget.account.post('recover', {
+        'email': address,
+        if (local) ...{'code': code.text.trim(), 'password': password.text},
+      });
+      if (mounted) setState(() => done = true);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e is ProfileError
+              ? e.message
+              : 'No pudimos contactar al servidor. Vuelve a intentar.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => pending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: white,
+    surfaceTintColor: Colors.transparent,
+    scrollable: true,
+    insetPadding: const EdgeInsets.all(16),
+    icon: const Icon(Icons.lock_reset_rounded, size: 34, color: teal),
+    title: Text('Recuperar contraseña', style: type(21, heavy)),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (done)
+            Text(
+              local
+                  ? 'Contraseña actualizada. Inicia sesión con tu nueva clave.'
+                  : 'Si existe una cuenta para ese correo, recibirás un enlace. Revisa también la carpeta de spam.',
+              style: type(14, medium),
+            )
+          else if (!local && !firebase)
+            Text(
+              'Pide ayuda al administrador de esta instalación para recuperar el acceso.',
+              style: type(14, medium),
+            )
+          else ...[
+            Text(
+              local
+                  ? 'En el equipo donde se guarda el perfil, abre una terminal en la carpeta de Camello y ejecuta este comando. El código dura 15 minutos.'
+                  : 'Te enviaremos un enlace para elegir una contraseña nueva.',
+              style: type(14, medium, muted),
+            ),
+            if (local) ...[
+              gap,
+              SelectableText(
+                'python -m backend.recover',
+                style: type(14, bold, teal),
+              ),
+            ],
+            space,
+            TextField(
+              controller: email,
+              readOnly: pending,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Correo de la cuenta',
+              ),
+            ),
+            if (local) ...[
+              gap,
+              TextField(
+                controller: code,
+                readOnly: pending,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'Código de recuperación',
+                ),
+              ),
+              gap,
+              TextField(
+                controller: password,
+                readOnly: pending,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Nueva contraseña',
+                  helperText: 'De 12 a 128 caracteres',
+                ),
+              ),
+            ],
+            if (error.isNotEmpty) ...[
+              gap,
+              Text(error, style: type(13, bold, Colors.red.shade800)),
+            ],
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      if (!done)
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cerrar'),
+        ),
+      if (done || local || firebase)
+        FilledButton(
+          onPressed: pending
+              ? null
+              : done
+              ? () => Navigator.pop(context, email.text.trim())
+              : submit,
+          child: Text(
+            done
+                ? 'Volver a ingresar'
+                : pending
+                ? 'Un momento…'
+                : local
+                ? 'Cambiar contraseña'
+                : 'Enviar enlace',
+          ),
+        ),
+    ],
+  );
 }

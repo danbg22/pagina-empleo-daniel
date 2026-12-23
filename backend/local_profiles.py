@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import time
 import stat
 from threading import BoundedSemaphore
 
@@ -119,6 +120,8 @@ class LocalProfiles:
             self._legacy_schema = "document_hash" in columns
             if "profession" not in columns:
                 db.execute("ALTER TABLE profiles ADD COLUMN profession TEXT NOT NULL DEFAULT ''")
+            db.execute("""CREATE TABLE IF NOT EXISTS resets (
+                uid TEXT PRIMARY KEY REFERENCES profiles(uid), digest TEXT NOT NULL, expires INTEGER NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS bookmarks (
                 uid TEXT NOT NULL REFERENCES profiles(uid), job TEXT NOT NULL, PRIMARY KEY(uid, job))""")
             db.execute("""CREATE TABLE IF NOT EXISTS views (
@@ -170,6 +173,37 @@ class LocalProfiles:
             saved = [j for j, in db.execute("SELECT job FROM bookmarks WHERE uid=? ORDER BY rowid", (row[0],))]
         return {"uid": row[0], "name": row[1], "email": email, "idToken": row[0],
                 "profession": row[3], "saved": saved}
+
+    def issue_reset(self, email):
+        """Solo desde la consola privada del equipo que aloja esta base."""
+        from .firebase_auth import _credentials
+        key = self._email_key(_credentials(email, "x")["email"])
+        code = secrets.token_urlsafe(24)
+        digest = _digest(self._secret, b"reset:" + code.encode())
+        with self._db() as db:
+            result = db.execute("""INSERT OR REPLACE INTO resets
+                SELECT uid, ?, ? FROM profiles WHERE email_hash=?""",
+                (digest, int(time.time()) + 900, key))
+            if result.rowcount != 1:
+                raise _error(400, "No hay un perfil local con ese correo.")
+        return code
+
+    def reset_password(self, email, password, code):
+        from .firebase_auth import _credentials
+        key = self._email_key(_credentials(email, password, registering=True)["email"])
+        invalid = _error(400, "Código incorrecto o vencido. Solicita uno nuevo.")
+        if not isinstance(code, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{32}", code):
+            raise invalid
+        digest = _digest(self._secret, b"reset:" + code.encode())
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT uid, digest FROM resets JOIN profiles USING(uid)
+                WHERE email_hash=? AND expires>?""", (key, int(time.time()))).fetchone()
+            if not row or not hmac.compare_digest(row[1], digest):
+                raise invalid
+            db.execute("UPDATE profiles SET password_hash=? WHERE uid=?", (hash_password(password), row[0]))
+            db.execute("DELETE FROM resets WHERE uid=?", (row[0],))
+        return row[0]
 
     def bookmark(self, uid, job, save):
         with self._db() as db:

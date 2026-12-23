@@ -110,6 +110,7 @@ class Sessions:
         self.lock = threading.Lock()
         self.pending = threading.BoundedSemaphore(3)
         self.attempts = deque()
+        self.password_changes = {}
 
     def get(self, sid):
         with self.lock:
@@ -154,7 +155,7 @@ class Sessions:
                     history = [job] + [v for v in profile["views"] if v != job]
                     profile["views"] = history[:100]
                 return {}, None
-            if action not in {"login", "register"}:
+            if action not in {"login", "register", "recover"}:
                 raise FirebaseError(404, "Ruta no encontrada.")
             now = time.monotonic()
             with self.lock:
@@ -164,6 +165,18 @@ class Sessions:
                     raise FirebaseError(429, "Espera un minuto para volver a ingresar.")
                 self.attempts.append(now)
             args = data.get('email'), data.get('password')
+            if action == "recover":
+                email = _credentials(data.get("email"), "x")["email"]
+                if self.mode == "Firebase Auth":
+                    self.profiles.request_reset(email)
+                elif self.mode == "Local":
+                    uid = self.profiles.reset_password(email, data.get("password"), data.get("code"))
+                    with self.lock:
+                        self.password_changes[uid] = time.monotonic()
+                        self.sessions = {k: v for k, v in self.sessions.items() if v[1]["uid"] != uid}
+                else:
+                    raise FirebaseError(503, "Contacta al administrador de esta instalación para recuperar el acceso.")
+                return {}, None
             if action == "register":
                 if data.get("consent") is not True:
                     raise FirebaseError(400, "Lee y acepta el tratamiento de los datos del perfil.")
@@ -182,6 +195,8 @@ class Sessions:
             profile.pop("refreshToken", None)
             key = secrets.token_urlsafe(32)
             with self.lock:
+                if self.password_changes.get(profile["uid"], 0) > now:
+                    raise FirebaseError(401, "La clave cambió. Vuelve a iniciar sesión.")
                 self.sessions.pop(sid, None)
                 self.sessions[key] = (now + min(28800, profile.get("expiresIn", 28800)), profile)
             return self.public(key), key

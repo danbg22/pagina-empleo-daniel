@@ -69,3 +69,11 @@ Para probar las reglas y las operaciones de Firestore, usa la [suite de emulador
 firebase emulators:exec --only firestore --project demo-camello \
   'python3 -m unittest -v backend.tests.test_firebase_auth'
 ```
+
+## Recuperar la contraseña
+
+La opción **¿Olvidaste tu contraseña?** usa el modo de cuentas activo en el servidor.
+
+- **Firebase Auth** solicita un enlace mediante [sendOobCode](https://firebase.google.com/docs/reference/rest/auth#section-send-password-reset-email). Configura la plantilla de recuperación en el proyecto. La interfaz da el mismo mensaje para correos existentes y desconocidos. La clave nueva se introduce en la página de Firebase.
+- **Local** permite recuperar la cuenta desde el equipo privado que contiene el archivo de perfiles. Como propietario del equipo, ejecuta `python -m backend.recover` desde la carpeta del proyecto con el mismo usuario y entorno del servidor. Indica el correo y copia el código en la pantalla de recuperación junto a la contraseña nueva. El código vence en 15 minutos y solo funciona una vez. Generar otro invalida el anterior. Cambiar la contraseña cierra las sesiones de esa cuenta en el proceso local y conserva sus datos. No compartas el código ni el acceso a la consola.
+- **Firestore con contraseña gestionada por el servidor** requiere intervención del administrador. Las cuentas de ese modo no pertenecen a Firebase Authentication.

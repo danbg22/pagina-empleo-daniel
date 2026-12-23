@@ -67,6 +67,8 @@ def _request(url, body=None, *, bearer=None, form=False, missing=False, quota_pr
                     message = json.loads(exc.read(16384)).get("error", {}).get("message", "")
                     if message.startswith("TOO_MANY_ATTEMPTS"):
                         raise FirebaseError(429, "Espera unos minutos antes de intentarlo otra vez.") from None
+                    if "accounts:sendOobCode?" in url and message == "EMAIL_NOT_FOUND":
+                        return {}
                     if message == "EMAIL_EXISTS":
                         raise FirebaseError(409, _CONFLICT) from None
                     if message.startswith(("WEAK_PASSWORD", "PASSWORD_DOES_NOT_MEET_REQUIREMENTS")):
@@ -275,6 +277,10 @@ class FirebaseAuth:
         ]
         self._firestore(":commit", {"writes": writes})
         return self._session(auth)
+
+    def request_reset(self, email):
+        # Firebase entrega el enlace y verifica el código fuera de Camello.
+        self._identity("sendOobCode", {"requestType": "PASSWORD_RESET", "email": email})
 
     def login(self, email, password):
         return self._session(self._identity("signInWithPassword", _credentials(email, password)))

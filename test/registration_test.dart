@@ -10,6 +10,14 @@ class TestAccount extends Account {
   final attempts = <Completer<void>>[];
   final cancellations = <Completer<void>>[];
   int successes = 0;
+  Json? recovery;
+  @override
+  Future<Json> post(String action, Json data) async {
+    expect(action, 'recover');
+    recovery = data;
+    return {};
+  }
+
   @override
   Future<void> signIn(bool register, Json values, Completer<void> cancel) {
     cancellations.add(cancel);
@@ -50,6 +58,42 @@ Future<void> press(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Recuperación de Firebase usa solo el correo y permite volver', (
+    tester,
+  ) async {
+    final account = await open(tester);
+    account.storage = 'Firebase Auth';
+    await tester.enterText(field(0), 'prueba@example.invalid');
+    await tester.enterText(field(1), 'clave equivocada');
+    await press(tester, find.text('¿Olvidaste tu contraseña?'));
+    await press(tester, find.text('Enviar enlace'));
+    expect(account.recovery, {'email': 'prueba@example.invalid'});
+    await press(tester, find.text('Volver a ingresar'));
+    expect(tester.widget<TextField>(field(1)).controller!.text, isEmpty);
+    expect(
+      tester.widget<TextField>(field(0)).controller!.text,
+      'prueba@example.invalid',
+    );
+  });
+  testWidgets('Código local obligatorio antes de cambiar la contraseña', (
+    tester,
+  ) async {
+    final account = await open(tester);
+    account.storage = 'Local';
+    await tester.enterText(field(0), 'prueba@example.invalid');
+    await press(tester, find.text('¿Olvidaste tu contraseña?'));
+    await press(tester, find.text('Cambiar contraseña'));
+    expect(account.recovery, isNull);
+    final controls = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(controls.at(1), 'codigo');
+    await tester.enterText(controls.at(2), 'contraseña de prueba');
+    await press(tester, find.text('Cambiar contraseña'));
+    expect(account.recovery?['code'], 'codigo');
+    expect(find.textContaining('Contraseña actualizada'), findsOneWidget);
+  });
   testWidgets(
     'Corrige errores locales, correo duplicado y clave incorrecta sin cerrar',
     (tester) async {
@@ -86,10 +130,17 @@ void main() {
       account.attempts.last.completeError(ProfileError(401, 'fallo'));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(field(1)).focusNode!.hasFocus, isTrue);
-      await tester.enterText(field(1), 'otra clave');
+      expect(tester.widget<TextField>(field(1)).controller!.text, isEmpty);
+      tester.testTextInput.enterText('segunda incorrecta');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      expect(account.attempts.length, 3);
+      account.attempts.last.completeError(ProfileError(401, 'fallo'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field(1)).focusNode!.hasFocus, isTrue);
+      tester.testTextInput.enterText('otra clave');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(account.attempts.length, 4);
       account.attempts.last.complete();
       await tester.pumpAndSettle();
       expect(account.successes, 1);

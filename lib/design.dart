@@ -255,7 +255,7 @@ class CompanyMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final unknown = job.company == 'Empresa no informada';
+    final unknown = !job.hasCompany;
     final label = unknown ? job.portal : job.company;
     final words = label.split(' ').where((e) => e.isNotEmpty);
     final initials = words.length > 1
@@ -405,40 +405,36 @@ class JobSummary extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              job.title,
+              job.title.replaceAll(RegExp(r'\s+'), ' ').trim(),
               style: type(expanded ? 21 : 17.5, bold),
               maxLines: expanded ? null : 2,
               overflow: expanded ? null : TextOverflow.ellipsis,
             ),
-            const SizedBox(height: 4),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 9,
-              runSpacing: 3,
+            const SizedBox(height: 6),
+            Text(
+              job.hasCompany
+                  ? job.company.replaceAll(RegExp(r'\s+'), ' ').trim()
+                  : 'Empresa no informada',
+              maxLines: expanded ? null : 1,
+              overflow: expanded ? null : TextOverflow.ellipsis,
+              style: type(
+                13.5,
+                job.hasCompany ? bold : medium,
+                job.hasCompany ? ink : muted,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Row(
               children: [
-                if (job.hasCompany)
-                  Text(job.company, style: type(13.5, bold, ink))
-                else if (expanded)
-                  Text(
-                    'Empresa no informada',
+                const Icon(Icons.location_on_outlined, size: 16, color: muted),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: Text(
+                    job.city.replaceAll(RegExp(r'\s+'), ' ').trim(),
+                    maxLines: expanded ? null : 1,
+                    overflow: expanded ? null : TextOverflow.ellipsis,
                     style: type(13.5, medium, muted),
                   ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.location_on_outlined,
-                      size: 16,
-                      color: muted,
-                    ),
-                    const SizedBox(width: 3),
-                    Flexible(
-                      child: Text(
-                        job.city,
-                        style: type(13.5, FontWeight.w500, muted),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -470,11 +466,13 @@ class JobCard extends StatelessWidget {
     this.step,
     this.viewed = false,
     this.note,
+    this.mosaic = false,
   });
   final Job job;
 
   /// Contenido opcional sobre la ficha, como el motivo de una recomendación.
   final Widget? note;
+  final bool mosaic;
   final VoidCallback onOpen, toggle, compare;
   final bool selected, saved, viewed;
   final DateTime today;
@@ -492,57 +490,44 @@ class JobCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ?note,
-          if (viewed ||
-              job.isPractice ||
-              step != null ||
-              job.field('origin').isNotEmpty) ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (job.isPractice)
-                  Tag(Icons.school_rounded, job.field('practice')),
-                if (job.field('origin').isNotEmpty)
-                  Fact(
-                    Icons.public_rounded,
-                    job.field('origin') == 'Estados Unidos'
-                        ? 'Empresa de EE. UU.'
-                        : 'Empresa internacional',
-                    highlight: true,
-                  ),
-                if (viewed)
-                  const Fact(
-                    Icons.visibility_outlined,
-                    'Vista',
-                    highlight: true,
-                  ),
-                if (step != null)
-                  Fact(Icons.check_circle_outline, step!, highlight: true),
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
           JobSummary(job, saved: saved, toggle: toggle),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              const Icon(Icons.payments_outlined, color: teal, size: 18),
-              gap,
-              Expanded(
-                child: Text(
-                  job.salary,
-                  style: job.salaryMin == null
-                      ? type(14, medium, muted)
-                      : type(18, heavy, teal),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 26),
+            child: Row(
+              children: [
+                const Icon(Icons.payments_outlined, color: teal, size: 18),
+                gap,
+                Expanded(
+                  child: Text(
+                    job.salary,
+                    style: job.salaryMin == null
+                        ? type(14, medium, muted)
+                        : type(18, heavy, teal),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (job.isPractice)
+                Tag(Icons.school_rounded, job.field('practice')),
+              if (job.field('origin').isNotEmpty)
+                Fact(
+                  Icons.public_rounded,
+                  job.field('origin') == 'Estados Unidos'
+                      ? 'Empresa de EE. UU.'
+                      : 'Empresa internacional',
+                  highlight: true,
+                ),
+              if (viewed)
+                const Fact(Icons.visibility_outlined, 'Vista', highlight: true),
+              if (step != null)
+                Fact(Icons.check_circle_outline, step!, highlight: true),
               if (job.field('mode').isNotEmpty)
                 Fact(
                   job.field('mode') == 'Remoto'
@@ -563,35 +548,33 @@ class JobCard extends StatelessWidget {
                   Fact(Icons.rule_rounded, item),
             ],
           ),
+          if (mosaic) const Spacer(),
           const SizedBox(height: 16),
           line,
           const SizedBox(height: 10),
-          if (small) ...[
-            PortalBadge(job.portal, extra: job.links.length - 1),
-            gap,
-          ],
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (!small)
-                      PortalBadge(job.portal, extra: job.links.length - 1),
-                    Text(
-                      expired ? 'Vencida' : job.age(today),
-                      style: type(12.5, medium, muted),
-                    ),
-                    if (job.expires != null && !expired)
-                      Text(
-                        'Cierra ${dateLabel(job.expires!)}',
-                        style: type(12.5, medium, muted),
-                      ),
-                  ],
-                ),
+              PortalBadge(job.portal, extra: job.links.length - 1),
+              Text(
+                expired ? 'Vencida' : job.age(today),
+                style: type(12.5, medium, muted),
               ),
+              if (job.expires != null && !expired)
+                Text(
+                  'Cierra ${dateLabel(job.expires!)}',
+                  style: type(12.5, medium, muted),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
               if (small)
                 IconButton(
                   tooltip: selected ? 'Quitar de la comparación' : 'Comparar',
@@ -619,7 +602,6 @@ class JobCard extends StatelessWidget {
                   ),
                   label: Text(selected ? 'En comparación' : 'Comparar'),
                 ),
-              const SizedBox(width: 6),
               FilledButton.icon(
                 onPressed: onOpen,
                 style: FilledButton.styleFrom(
