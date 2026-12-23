@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -6,6 +7,11 @@ import 'design.dart';
 import 'details.dart';
 import 'jobs.dart';
 
+class ProfileError extends StateError {
+  ProfileError(this.status, super.message);
+  final int status;
+}
+
 class Account {
   Account(this.api);
   final JobApi api;
@@ -13,7 +19,9 @@ class Account {
   Json? user;
   final views = <String>{};
 
+  int _revision = 0;
   void accept(Json data) {
+    _revision++;
     storage = data['storage'] ?? '';
     user = data['user'] as Json?;
     views
@@ -23,35 +31,72 @@ class Account {
 
   Future<void> restore() async {
     try {
-      accept(await api.get('/api/session'));
+      final revision = _revision;
+      final data = await api.get('/api/session');
+      if (_revision == revision) accept(data);
     } catch (_) {
       error = 'El servidor no está disponible. Inténtalo de nuevo.';
     }
   }
 
-  Future<Json> post(String action, Json data) async {
-    final res = await http
-        .post(
-          Uri.base.resolve('/api/$action'),
-          headers: {'Content-Type': 'application/json', 'X-Camello': '1'},
-          body: jsonEncode(data),
-        )
-        .timeout(const Duration(seconds: 35));
-    final response = jsonDecode(utf8.decode(res.bodyBytes)) as Json;
-    if (res.statusCode != 200) {
-      throw StateError(
-        response['message'] ?? 'No se pudo completar la solicitud.',
-      );
+  Future<Json> post(String action, Json data) => _request(action, data);
+
+  Future<Json> _request(
+    String action,
+    Json data, [
+    Future<void>? cancel,
+  ]) async {
+    final client = http.Client();
+    try {
+      final request =
+          http.AbortableRequest(
+              'POST',
+              Uri.base.resolve('/api/$action'),
+              abortTrigger: cancel,
+            )
+            ..headers.addAll({
+              'Content-Type': 'application/json',
+              'X-Camello': '1',
+            })
+            ..bodyBytes = utf8.encode(jsonEncode(data));
+      final res = await client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 35));
+      final response = jsonDecode(utf8.decode(res.bodyBytes)) as Json;
+      if (res.statusCode != 200) {
+        throw ProfileError(
+          res.statusCode,
+          response['message'] ?? 'No se pudo completar la solicitud.',
+        );
+      }
+      return response;
+    } finally {
+      client.close();
     }
-    return response;
   }
 
-  Future<void> signIn(bool register, Json values) async {
-    accept(await post(register ? 'register' : 'login', values));
+  Future<void> signIn(
+    bool register,
+    Json values,
+    Completer<void> cancel,
+  ) async {
+    final data = await _request(
+      register ? 'register' : 'login',
+      values,
+      cancel.future,
+    );
+    if (cancel.isCompleted) return;
+    if (data['user'] case {'uid': String uid} when uid.isNotEmpty) {
+      accept(data);
+    } else {
+      throw const FormatException();
+    }
   }
 
   Future<void> logout() async {
     await post('logout', {});
+    _revision++;
     user = null;
     views.clear();
   }
@@ -137,7 +182,10 @@ class _EntranceState extends State<Entrance> {
                 if (await own.store()) await Notebook().store();
               }
               if (!mounted) return;
-              navigator.pop();
+              if (context.mounted &&
+                  ModalRoute.of(context)?.isCurrent == true) {
+                navigator.pop();
+              }
               setState(() => inside = true);
             },
           ),
@@ -658,7 +706,7 @@ class Registration extends StatefulWidget {
   final Account account;
   final bool register;
   final ValueChanged<bool?> switchMode;
-  final VoidCallback success;
+  final Future<void> Function() success;
   @override
   State<Registration> createState() => _RegistrationState();
 }
@@ -668,21 +716,95 @@ class _RegistrationState extends State<Registration> {
       profession = TextEditingController(),
       email = TextEditingController(),
       password = TextEditingController();
-  bool busy = false, consent = false, hidden = true;
+  bool consent = false, hidden = true;
   String error = '';
+  TextEditingController? invalid;
+  final nameFocus = FocusNode(),
+      emailFocus = FocusNode(),
+      passwordFocus = FocusNode();
+  Completer<void>? pending;
+  bool get busy => pending != null;
+  int edits = 0;
+
+  void cancel() {
+    pending?.complete();
+    pending = null;
+  }
+
   @override
   void dispose() {
+    cancel();
+    for (final node in [nameFocus, emailFocus, passwordFocus]) {
+      node.dispose();
+    }
     for (final c in [name, profession, email, password]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  Future<void> send() async {
-    if (busy) return;
+  FocusNode? focusFor(TextEditingController c) => c == name
+      ? nameFocus
+      : c == email
+      ? emailFocus
+      : c == password
+      ? passwordFocus
+      : null;
+
+  void edited() {
+    edits++;
+    if (error.isEmpty) return;
     setState(() {
-      busy = true;
+      invalid = null;
       error = '';
+    });
+  }
+
+  void report(String message, [TextEditingController? target]) {
+    setState(() {
+      error = message;
+      invalid = target;
+    });
+    if (target != null) focusFor(target)?.requestFocus();
+  }
+
+  bool validate() {
+    final fullName = name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final address = email.text.trim();
+    final length = password.text.runes.length;
+    if (widget.register &&
+        (fullName.runes.length > 100 ||
+            RegExp(r'\p{L}', unicode: true).allMatches(fullName).length < 2 ||
+            !RegExp(r"^[\p{L} '’\-]+$", unicode: true).hasMatch(fullName))) {
+      report('Usa letras en tu nombre y un máximo de 100 caracteres.', name);
+    } else if (address.runes.length > 254 ||
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(address)) {
+      report('Escribe un correo válido, por ejemplo nombre@correo.com.', email);
+    } else if (length == 0) {
+      report('Escribe tu contraseña.', password);
+    } else if (length > 128 || (widget.register && length < 12)) {
+      report(
+        widget.register
+            ? 'Usa entre 12 y 128 caracteres.'
+            : 'Usa hasta 128 caracteres.',
+        password,
+      );
+    } else if (widget.register && !consent) {
+      report('Acepta el tratamiento de datos para crear tu perfil.');
+    } else {
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> send() async {
+    if (busy || !validate()) return;
+    final attempt = Completer<void>();
+    final revision = edits;
+    setState(() {
+      pending = attempt;
+      error = '';
+      invalid = null;
     });
     try {
       await widget.account.signIn(widget.register, {
@@ -693,18 +815,30 @@ class _RegistrationState extends State<Registration> {
           'profession': profession.text.trim(),
           'consent': consent,
         },
-      });
-      if (mounted) widget.success();
+      }, attempt);
+      if (mounted && pending == attempt) await widget.success();
     } catch (e) {
-      if (mounted) {
-        setState(
-          () => error = e is StateError
-              ? e.message
-              : 'No se pudo contactar al servidor. Vuelve a intentarlo.',
+      if (!mounted || pending != attempt) return;
+      if (revision != edits) {
+        report(
+          'El envío anterior falló. Vuelve a enviar los datos corregidos.',
+        );
+      } else if (e is ProfileError && e.status == 409 && widget.register) {
+        report(
+          'Este correo ya tiene una cuenta. Inicia sesión o usa otro correo.',
+          email,
+        );
+      } else if (e is ProfileError && e.status == 401 && !widget.register) {
+        report('Revisa tu correo y contraseña e inténtalo de nuevo.', password);
+      } else if (e is ProfileError) {
+        report(e.message);
+      } else {
+        report(
+          'No se pudo confirmar la sesión. Revisa tu conexión y vuelve a intentarlo.',
         );
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted && pending == attempt) setState(cancel);
     }
   }
 
@@ -714,6 +848,7 @@ class _RegistrationState extends State<Registration> {
     TextInputType kind, {
     bool secret = false,
   }) => Padding(
+    key: ObjectKey(c),
     padding: const EdgeInsets.only(bottom: 14),
     child: TextField(
       controller: c,
@@ -722,12 +857,15 @@ class _RegistrationState extends State<Registration> {
       obscureText: secret && hidden,
       enableSuggestions: !secret,
       autocorrect: false,
-      enabled: !busy,
+      focusNode: focusFor(c),
+      onChanged: (_) => edited(),
       textInputAction: secret ? TextInputAction.done : TextInputAction.next,
       onSubmitted: secret ? (_) => send() : null,
       style: type(14, medium),
       decoration: InputDecoration(
         labelText: label,
+        errorText: invalid == c ? error : null,
+        errorMaxLines: 4,
         filled: true,
         fillColor: white,
         border: const OutlineInputBorder(borderRadius: smallCorners),
@@ -776,9 +914,10 @@ class _RegistrationState extends State<Registration> {
                       children: [
                         wordmark(),
                         TextButton.icon(
-                          onPressed: busy
-                              ? null
-                              : () => widget.switchMode(null),
+                          onPressed: () {
+                            cancel();
+                            widget.switchMode(null);
+                          },
                           icon: const Icon(Icons.west_rounded, color: dim),
                           label: Text('Volver', style: type(13, bold, white)),
                         ),
@@ -857,13 +996,14 @@ class _RegistrationState extends State<Registration> {
                                 'Autorizo guardar mi perfil y el historial de ofertas abiertas para personalizar la búsqueda.',
                                 style: type(12.5, medium),
                               ),
-                              onChanged: busy
-                                  ? null
-                                  : (v) => setState(() => consent = v == true),
+                              onChanged: (v) {
+                                edited();
+                                setState(() => consent = v == true);
+                              },
                             ),
                             gap,
                           ],
-                          if (error.isNotEmpty) ...[
+                          if (error.isNotEmpty && invalid == null) ...[
                             Text(
                               error,
                               style: type(13, bold, Colors.red.shade800),
@@ -882,15 +1022,25 @@ class _RegistrationState extends State<Registration> {
                           ),
                           gap,
                           TextButton(
-                            onPressed: busy
-                                ? null
-                                : () {
-                                    setState(() {
-                                      error = '';
-                                      password.clear();
-                                    });
-                                    widget.switchMode(!create);
-                                  },
+                            onPressed: () {
+                              cancel();
+                              setState(() {
+                                error = '';
+                                invalid = null;
+                                hidden = true;
+                                password.clear();
+                              });
+                              widget.switchMode(!create);
+                              if (create && email.text.isNotEmpty) {
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted && !widget.register) {
+                                    passwordFocus.requestFocus();
+                                  }
+                                });
+                              }
+                            },
                             child: Text(
                               create
                                   ? 'Ya tengo cuenta · Iniciar sesión'
