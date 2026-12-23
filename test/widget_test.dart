@@ -221,6 +221,23 @@ void main() {
     expect(find.byType(JobCard), findsNWidgets(2));
     expect(find.textContaining('Menciona Laboratorio'), findsWidgets);
   });
+  for (final width in [320.0, 1280.0]) {
+    testWidgets('Los avisos piden preferencias y se configuran a $width', (
+      tester,
+    ) async {
+      await start(tester, width);
+      await tap(tester, find.byKey(const ValueKey('alerts')));
+      await tap(tester, find.text('Personalizar con mi perfil'));
+      await tap(tester, find.byKey(const ValueKey('me-Laboratorio')));
+      await tap(tester, find.byKey(const ValueKey('me-Calidad')));
+      await tap(tester, find.text('Ver ofertas para mí'));
+      await tap(tester, find.byKey(const ValueKey('alerts')));
+      expect(find.textContaining('Aún no hay novedades'), findsOneWidget);
+      await tap(tester, find.text('Apagados'));
+      expect(find.text('Los avisos están apagados.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('Oculta una oferta y permite recuperarla', (tester) async {
     await start(tester, 1280);
     final before = tester.widgetList(find.byType(JobCard)).length;

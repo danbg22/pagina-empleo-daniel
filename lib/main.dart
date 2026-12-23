@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'alerts.dart';
 import 'design.dart';
 import 'details.dart';
 import 'discovery.dart';
@@ -12,6 +13,7 @@ import 'entry.dart';
 import 'resume_view.dart';
 import 'for_me.dart';
 import 'jobs.dart';
+import 'linkedin.dart';
 import 'origin_filters.dart';
 import 'match.dart';
 import 'search_banner.dart';
@@ -144,6 +146,105 @@ class _HomeState extends State<Home> {
     );
   }
 
+  Alerts alerts = Alerts();
+  Timer? watch;
+  bool reviewing = false;
+
+  /// Revisa el catálogo cada cierto tiempo, en cualquier pestaña de Camello.
+  Future<void> review() async {
+    final now = DateTime.now();
+    if (!mounted || !restored || reviewing || !me.ready || !alerts.due(now)) {
+      return;
+    }
+    reviewing = true;
+    try {
+      if (suggestions.jobs.isEmpty &&
+          results.query.isEmpty &&
+          results.city.isEmpty &&
+          !results.practices &&
+          results.page == 1) {
+        suggestions.adopt(results);
+      }
+      await suggestions.search('', '', poll: suggestions.jobs.isNotEmpty);
+      // Un catálogo a medio cargar haría pasar por nuevas ofertas ya conocidas.
+      if (!mounted ||
+          suggestions.jobs.isEmpty ||
+          suggestions.busy ||
+          suggestions.loading ||
+          suggestions.growing ||
+          suggestions.error != null) {
+        return;
+      }
+      if (suggestions.enriching) return;
+      await suggestions.enrich(me.queries);
+      if (!mounted || suggestions.enriching) return;
+      final found = rankFor(
+        suggestions.pool.where((job) => !book.hidden.contains(job.id)),
+        me,
+        suggestions.today,
+      );
+      final news = alerts.review(found, now, suggestions.today);
+      await persist();
+      if (news.isNotEmpty && mounted) {
+        notice(
+          context,
+          alertText(news.length),
+          action: SnackBarAction(
+            label: 'Ver',
+            textColor: lime,
+            onPressed: showAlerts,
+          ),
+        );
+      }
+    } finally {
+      reviewing = false;
+    }
+  }
+
+  void showAlerts() {
+    if (!mounted) return;
+    panel(
+      context,
+      AlertsPanel(
+        alerts: alerts,
+        ready: me.ready,
+        today: results.today,
+        fitOf: (job) => fit(job, me, results.today),
+        open: showDetails,
+        changed: persist,
+        preferences: preferences,
+      ),
+      width: 620,
+    );
+  }
+
+  void showLinkedIn() => panel(
+    context,
+    LinkedInPanel(profile: me, today: results.today, save: addOffer),
+    width: 620,
+  );
+
+  /// Una oferta propia se conserva en este navegador, también sin perfil.
+  Future<void> addOffer(Job job, bool applied) async {
+    if (applied) {
+      book.track(job, applicationSteps.first);
+    } else {
+      book.saved[job.id] = job;
+    }
+    await persist();
+    if (!applied) unawaited(syncSaved());
+    if (!mounted) return;
+    notice(
+      context,
+      applied ? 'Agregada a tus postulaciones.' : 'Oferta guardada.',
+      action: SnackBarAction(
+        label: 'Ver',
+        textColor: lime,
+        onPressed: () => go(applied ? 2 : 1),
+      ),
+    );
+  }
+
   void preferences() => panel(
     context,
     MatchForm(
@@ -152,6 +253,7 @@ class _HomeState extends State<Home> {
           : MatchProfile(career: careerForProfession(profession)),
       onSave: (value) {
         book.preferences = value.toJson();
+        alerts.restart();
         limit = 12;
         persist();
         refreshMatches();
@@ -287,9 +389,11 @@ class _HomeState extends State<Home> {
             ..clear()
             ..addAll(profileIds);
         }
+        alerts = Alerts(book.alerts);
         restoreBookmarks(results.jobs);
       });
       unawaited(syncSaved());
+      watch = Timer.periodic(const Duration(minutes: 1), (_) => review());
       if (tab == 4) refreshMatches();
       if (!ok) {
         notice(
@@ -321,6 +425,7 @@ class _HomeState extends State<Home> {
   @override
   void dispose() {
     poll?.cancel();
+    watch?.cancel();
     results.dispose();
     retry?.cancel();
     suggestions.dispose();
@@ -384,6 +489,8 @@ class _HomeState extends State<Home> {
 
   Future<void> persist() async {
     setState(() {});
+    // Sin preferencias no hay avisos que conservar.
+    if (me.ready) book.alerts = alerts.toJson();
     if (!await book.store() && mounted) {
       notice(context, 'No se pudo guardar en este navegador.');
     }
@@ -393,6 +500,8 @@ class _HomeState extends State<Home> {
   void hideOffer(Job job, String message) {
     final saved = book.saved.containsKey(job.id);
     book.hide(job.id);
+    alerts.inbox.remove(job.id);
+    alerts.unread.remove(job.id);
     comparison.remove(job.id);
     persist();
     refreshMatches();
@@ -438,6 +547,12 @@ class _HomeState extends State<Home> {
   }
 
   Future<String> toggleOffer(Job job) async {
+    if (guest && job.data['added'] == true) {
+      final add = book.saved.remove(job.id) == null;
+      if (add) book.saved[job.id] = job;
+      await persist();
+      return add ? 'Oferta guardada' : 'Oferta eliminada de Guardados';
+    }
     if (guest) {
       notice(
         context,
@@ -882,6 +997,17 @@ class _HomeState extends State<Home> {
                                 : 'Personalizar con mi perfil',
                           ),
                         ),
+                        gap,
+                        OutlinedButton.icon(
+                          key: const ValueKey('linkedin'),
+                          onPressed: showLinkedIn,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: white,
+                            side: const BorderSide(color: Colors.white38),
+                          ),
+                          icon: const Icon(Icons.work_outline_rounded, size: 18),
+                          label: const Text('Buscar en LinkedIn'),
+                        ),
                       ],
                     ),
                   ),
@@ -1027,6 +1153,23 @@ class _HomeState extends State<Home> {
                     ),
                 ],
                 const Spacer(),
+                Badge(
+                  isLabelVisible: alerts.unread.isNotEmpty,
+                  label: Text('${alerts.unread.length}'),
+                  backgroundColor: lime,
+                  textColor: night,
+                  child: IconButton(
+                    key: const ValueKey('alerts'),
+                    tooltip: 'Avisos',
+                    onPressed: showAlerts,
+                    style: IconButton.styleFrom(
+                      foregroundColor: aqua,
+                      backgroundColor: Colors.white12,
+                    ),
+                    icon: const Icon(Icons.notifications_none_rounded),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 catalogInfo(context, results),
                 gap,
                 PopupMenuButton<String>(

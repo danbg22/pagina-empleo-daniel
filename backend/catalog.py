@@ -16,12 +16,12 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 from . import signals
 from .search import compile_query, document
 from .practices import KINDS, classify
-from .providers import colombia, corporate, international, partner, portales
+from .providers import colombia, corporate, international, keyed, partner, portales
 
 SOURCES = {**colombia.SOURCES, **portales.SOURCES, **corporate.SOURCES, **international.SOURCES,
-           **partner.configured_sources()}
-HOSTS = colombia.HOSTS | portales.HOSTS | corporate.HOSTS | international.HOSTS
-DESTINATIONS = international.APPLY_HOSTS | colombia.APPLY_HOSTS | portales.APPLY_HOSTS | partner.APPLY_HOSTS | corporate.APPLY_HOSTS
+           **partner.configured_sources(), **keyed.configured_sources()}
+HOSTS = colombia.HOSTS | portales.HOSTS | corporate.HOSTS | international.HOSTS | keyed.HOSTS
+DESTINATIONS = international.APPLY_HOSTS | colombia.APPLY_HOSTS | portales.APPLY_HOSTS | partner.APPLY_HOSTS | corporate.APPLY_HOSTS | keyed.APPLY_HOSTS
 CO = timezone(timedelta(hours=-5))
 MAX_BYTES = 10 * 1024 * 1024
 # Días que se conserva una oferta desde su publicación, mientras siga vigente.
@@ -31,7 +31,9 @@ PRACTICE_DAYS = 60
 BOARD_DAYS = 120
 # Segundos entre lecturas de cada fuente. Las demás usan REFRESH_SECONDS.
 INTERVALS = {colombia.WIDE: 2700, international.HIMALAYAS: 21600, international.JOBICY: 3600,
-             **dict.fromkeys(portales.SOURCES, 900), **dict.fromkeys(corporate.ASHBY, 900)}
+             **dict.fromkeys(portales.SOURCES, 900), **dict.fromkeys(corporate.ASHBY, 900),
+             # Cada lectura decide si gasta cupo. Casi siempre devuelve lo guardado.
+             keyed.GOOGLE: 900, keyed.JOOBLE: 900}
 SLOW = (colombia.WIDE, international.HIMALAYAS)
 US_COMPANIES = {
     "Twilio", "Sezzle", "Cloudbeds", "Wizeline", "Airbnb", "Datadog", "HubSpot", "Five9", "CookUnity",
@@ -60,24 +62,26 @@ def allowed(url, hosts):
         return False
 
 
-def fetch(url, *, context=None):
+def fetch(url, *, context=None, headers=None, data=None):
     if not allowed(url, HOSTS):
         raise ValueError("Destino de consulta inesperado")
     if context is not None and (not context.check_hostname or
                                 context.verify_mode != ssl.CERT_REQUIRED):
         raise ValueError("Se requiere TLS verificado")
     headers = {"User-Agent": "Camello/1.0 (consulta privada de empleo)",
-               "Accept": "application/json"}
+               "Accept": "application/json", **(headers or {})}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
     if urlsplit(url).hostname == "api.smartrecruiters.com":
         headers["Accept-Language"] = "es-MX"
     if urlsplit(url).hostname in {"www.cerrejon.com", "www.tp.com", "careers.rappi.com"}:
         headers["Accept"] = "text/html"
     opener = build_opener(NoRedirects(), HTTPSHandler(context=context))
-    with opener.open(Request(url, headers=headers), timeout=14) as response:
-        data = response.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
+    with opener.open(Request(url, headers=headers, data=data), timeout=14) as response:
+        body = response.read(MAX_BYTES + 1)
+        if len(body) > MAX_BYTES:
             raise ValueError("La respuesta excede el límite")
-        return data
+        return body
 
 
 def fold(text):
@@ -131,6 +135,8 @@ def _valid_link(source, row):
         # una URL distinta de la ficha canónica ni una vacante sin evidencia.
         return (bool(row.get("expires")) and bool(row.get("evidence"))
                 and colombia._apply_url(url) == (row.get("publisher"), url))
+    if source in (keyed.GOOGLE, keyed.JOOBLE):
+        return keyed.valid_link(source, row.get("publisher"), url)
     if row.get("publisher", source) != source:
         return False
     if source in international.SOURCES:
@@ -233,7 +239,10 @@ def prepare(source, rows):
                 item["days"] = BOARD_DAYS
             if source in corporate.SOURCES:
                 item["activeListing"] = True
-            if source in corporate.UNDATED_SOURCES and row.get("published") is None:
+            if source in (keyed.GOOGLE, keyed.JOOBLE) and not row.get("published"):
+                # El buscador no siempre informa la fecha. Se retira al dejar de aparecer.
+                item["published"], instant, item["activeListing"] = "", None, True
+            elif source in corporate.UNDATED_SOURCES and row.get("published") is None:
                 item["published"], instant = "", None
             else:
                 item["published"], instant = _date_and_instant(row.get("published"))
@@ -284,6 +293,8 @@ def prepare(source, rows):
             item["evidence"] = f"Figura en la cartelera oficial de {source}, consultada directamente."
         elif source in international.SOURCES:
             item["evidence"] = f"Publicada en {source}, portal de empleo remoto que indica contratación en Colombia."
+        elif source in (keyed.GOOGLE, keyed.JOOBLE):
+            item["evidence"] = f"Figura en {item['publisher']} según {source}. Confirma que siga abierta."
         elif source in partner.configured_sources():
             item["evidence"] = f"Oferta recibida mediante una exportación de {source}."
         else:

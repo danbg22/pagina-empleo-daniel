@@ -403,7 +403,8 @@ class SearchResults extends ChangeNotifier {
   Future<void> enrich(List<(String, String)> queries) async {
     final turn = ++_enriching;
     enriching = true;
-    _extra.clear();
+    // Las anteriores siguen visibles hasta terminar la nueva ronda.
+    final fresh = <String>{};
     notifyListeners();
     for (final (term, place) in queries) {
       try {
@@ -416,12 +417,16 @@ class SearchResults extends ChangeNotifier {
         for (final row in (result['jobs'] as List).cast<Json>()) {
           final job = Job(row);
           _extra[job.id] = job;
+          fresh.add(job.id);
         }
       } on Exception {
         if (turn != _enriching) return;
+        // Una consulta fallida no prueba que sus ofertas hayan cerrado.
+        fresh.addAll(_extra.keys);
       }
       notifyListeners();
     }
+    _extra.removeWhere((id, _) => !fresh.contains(id));
     enriching = false;
     notifyListeners();
   }
@@ -531,6 +536,9 @@ class Notebook {
   /// Preferencias de «Ofertas para mí». No se envían al servidor.
   Json? preferences;
 
+  /// Configuración y bandeja de los avisos dentro de la app.
+  Json? alerts;
+
   /// Ofertas que la persona ocultó por estar cerradas o no interesarle.
   final hidden = <String>{};
   static const hiddenLimit = 2000;
@@ -576,6 +584,7 @@ class Notebook {
       }
       steps.addAll((json['steps'] as Json).cast<String, String>());
       preferences = json['preferences'] as Json?;
+      alerts = json['alerts'] as Json?;
       recent.addAll((json['recent'] as List? ?? []).cast<Json>().take(12));
       searches.addAll((json['searches'] as List).cast<Json>());
       views.addAll((json['views'] as List? ?? []).cast<String>());
@@ -601,6 +610,7 @@ class Notebook {
     for (final item in other.recent.reversed) {
       remember(item['query'], item['city']);
     }
+    if (preferences == null) alerts = other.alerts ?? alerts;
     preferences ??= other.preferences;
     views.addAll(other.views);
     hidden.addAll(other.hidden);
@@ -635,6 +645,7 @@ class Notebook {
           'searches': searches,
           'recent': recent,
           'preferences': ?preferences,
+          'alerts': ?alerts,
           'views': views.toList(),
           if (hidden.isNotEmpty) 'hidden': hidden.toList(),
           // Limita el tamaño de las fichas que solo devolvió la búsqueda.

@@ -267,6 +267,7 @@ class MatchProfile {
 
   bool get ready => career.isNotEmpty || skills.difference(_common).length >= 2;
   int get months => experienceMonths[experience]!;
+  Iterable<String> get topSkills => skills.difference(_common);
 
   /// Consultas que amplían el catálogo local con ofertas de este perfil.
   List<(String, String)> get queries {
@@ -284,7 +285,16 @@ class MatchProfile {
 }
 
 class Fit {
-  Fit(this.job, this.score, this.reasons, this.cautions);
+  Fit(
+    this.job,
+    this.score,
+    this.reasons,
+    this.cautions, {
+    this.suitable = true,
+  });
+
+  /// Se puede avisar sin que la persona descubra después un requisito lejano.
+  final bool suitable;
   final Job job;
   final int score;
   final List<String> reasons, cautions;
@@ -500,7 +510,25 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
   }
 
   if (score < 35) return null;
-  return Fit(job, score.clamp(0, 99), reasons, cautions);
+  final beginner = me.months < 36;
+  final suitable =
+      (required == null
+          ? score >= 70
+          : required <= me.months + 6 || open.isNotEmpty && required <= 12) &&
+      !(beginner && _senior.hasMatch(title)) &&
+      !requires.any(
+        (r) =>
+            r == 'Matrícula CONTE o CONALTEL' ||
+            r == 'Bolsa de empleo de una universidad',
+      ) &&
+      !const {'Maestría', 'Doctorado'}.contains(job.field('education'));
+  return Fit(
+    job,
+    score.clamp(0, 99),
+    reasons,
+    cautions,
+    suitable: suitable,
+  );
 }
 
 List<Fit> rankFor(Iterable<Job> jobs, MatchProfile me, DateTime today) {

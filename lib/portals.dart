@@ -138,6 +138,8 @@ final _routes = <String, (String, RegExp)>{
     'LinkedIn',
     RegExp(r'^/jobs/view/(?:[A-Za-z0-9-]+-)?[0-9]{1,20}$'),
   ),
+  for (final host in ['jooble.org', 'co.jooble.org'])
+    host: ('Jooble', RegExp(r'^/(?:desc|jdp)/-?[0-9]{5,25}$')),
   'career4.successfactors.com': (
     'Cerrejón',
     RegExp(r'^/sfcareer/jobreqcareer\?jobId=[0-9]{1,12}&company=CerrejonProd$'),
