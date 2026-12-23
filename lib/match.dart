@@ -254,8 +254,7 @@ class MatchProfile {
     'skills': skills.toList(),
   };
 
-  bool get ready =>
-      career.isNotEmpty || skills.difference(_common).length >= 2;
+  bool get ready => career.isNotEmpty || skills.difference(_common).length >= 2;
   int get months => experienceMonths[experience]!;
 
   /// Consultas que amplían el catálogo local con ofertas de este perfil.
@@ -399,7 +398,8 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
         ? 18
         : 42;
     score -= open.isEmpty ? penalty : penalty ~/ 2;
-    if (job.experienceLabel.isNotEmpty && job.field('experience') != 'Principiante') {
+    if (job.experienceLabel.isNotEmpty &&
+        job.field('experience') != 'Principiante') {
       cautions.add('Pide experiencia: ${job.experienceLabel.toLowerCase()}');
     }
   }

@@ -67,7 +67,11 @@ void main() {
     };
     expect(fit(job('Ingeniero', base), me, today), isNotNull);
     expect(
-      fit(job('Ingeniero senior', {...base, 'experience': '5 años'}), me, today),
+      fit(
+        job('Ingeniero senior', {...base, 'experience': '5 años'}),
+        me,
+        today,
+      ),
       isNull,
     );
     expect(

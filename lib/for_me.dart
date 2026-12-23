@@ -257,11 +257,7 @@ class FitNote extends StatelessWidget {
         for (final reason in fit.reasons)
           note(Icons.check_rounded, reason, teal),
         for (final caution in fit.cautions.take(2))
-          note(
-            Icons.info_outline_rounded,
-            caution,
-            const Color(0xff9a5b13),
-          ),
+          note(Icons.info_outline_rounded, caution, const Color(0xff9a5b13)),
       ],
     ),
   );
