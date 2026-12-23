@@ -31,24 +31,30 @@ APPLY_HOSTS = {"www.linkedin.com", "jooble.org", "co.jooble.org"}
 _STATE = Path.home() / ".config" / "camello" / "buscadores.json"
 _KEYS = {GOOGLE: "CAMELLO_JSEARCH_KEY", JOOBLE: "CAMELLO_JOOBLE_KEY"}
 # Consultas por mes. JSearch regala 200. Jooble entrega 500 por clave en total.
-_LIMITS = {GOOGLE: ("CAMELLO_JSEARCH_LIMIT", 185), JOOBLE: ("CAMELLO_JOOBLE_LIMIT", 60)}
+_LIMITS = {GOOGLE: ("CAMELLO_JSEARCH_LIMIT", 170), JOOBLE: ("CAMELLO_JOOBLE_LIMIT", 60)}
 _QUERIES = {GOOGLE: "CAMELLO_JSEARCH_QUERIES", JOOBLE: "CAMELLO_JOOBLE_QUERIES"}
 # Se rotan de una en una. Se cambian con las variables, separadas por punto y coma.
 _DEFAULTS = {
-    GOOGLE: ("practicante universitario en Colombia via linkedin", "ingeniero junior en Bogotá via linkedin",
-             "ingeniero en Bucaramanga via linkedin", "recién graduado en Colombia via linkedin",
-             "desarrollador junior en Medellín via linkedin", "automatización industrial en Colombia via linkedin",
-             "analista en Bogotá via linkedin", "auxiliar administrativo en Medellín via linkedin",
-             "ingeniero en Barranquilla via linkedin", "asesor comercial en Cali via linkedin",
-             "analista de datos en Colombia via linkedin", "mantenimiento industrial en Colombia via linkedin"),
+    # «via linkedin» limita los resultados a ese portal. Los demás ya se leen por otras vías.
+    GOOGLE: tuple(f"{q} via linkedin" for q in (
+        "ingeniero junior en Bogotá, Colombia", "ingeniero en Bucaramanga, Colombia", "practicante en Bogotá, Colombia",
+        "automatización en Colombia", "practicante en Medellín, Colombia", "desarrollador junior en Colombia",
+        "ingeniero mecatrónico en Colombia", "ingeniero en Medellín, Colombia", "auxiliar administrativo en Bogotá, Colombia",
+        "analista en Bogotá, Colombia", "ingeniero en Barranquilla, Colombia", "mantenimiento en Colombia",
+        "asesor comercial en Cali, Colombia", "analista de datos en Colombia", "recién egresado en Colombia",
+        "empleo en Bucaramanga, Colombia")),
     JOOBLE: ("ingeniero", "practicante", "auxiliar administrativo", "desarrollador", "mantenimiento", "analista"),
 }
 # Días que se conserva una oferta desde la última vez que apareció.
 _KEEP = 7
+# Al estrenar una clave se hacen varias consultas seguidas para no empezar vacío.
+_START = 6
 _LINKEDIN = re.compile(r"https://(?:[a-z]{2,3}\.)?linkedin\.com/jobs/view/(?:[^/?#\s]*-)?([0-9]{6,20})/?(?:[?#]\S*)?")
 _JOOBLE = re.compile(r"(https://(?:co\.)?jooble\.org/(?:desc|jdp)/-?[0-9]{5,25})(?:\?\S*)?")
-_KINDS = {"FULLTIME": "Tiempo completo", "PARTTIME": "Medio tiempo", "CONTRACTOR": "Prestación de servicios",
-          "INTERN": "Prácticas", "TEMPORARY": "Temporal"}
+# Google responde en el idioma de la consulta y a veces une dos tipos: «Tiempo completo y Pasantía».
+_KINDS = (("intern", "Prácticas"), ("pasant", "Prácticas"), ("prácticas", "Prácticas"), ("contract", "Prestación de servicios"),
+          ("tempor", "Temporal"), ("part", "Medio tiempo"), ("medio tiempo", "Medio tiempo"),
+          ("full", "Tiempo completo"), ("tiempo completo", "Tiempo completo"))
 # Ya se leen mediante el Servicio Público de Empleo.
 _COVERED = re.compile(r"computrabajo|elempleo|magneto|serviciodeempleo", re.I)
 
@@ -69,9 +75,11 @@ def linkedin_url(url):
 
 
 def valid_link(source, publisher, url):
-    if source == JOOBLE:
+    if publisher == JOOBLE:
         match = _JOOBLE.fullmatch(url)
-        return publisher == JOOBLE and bool(match) and match[1] == url
+        return bool(match) and match[1] == url
+    if source == JOOBLE:
+        return False
     if publisher == LINKEDIN:
         return linkedin_url(url) == url
     return colombia._apply_url(url) == (publisher, url)
@@ -100,7 +108,17 @@ def _limit(source):
 
 
 def _rotate(source, ask, now=None):
-    """Hace como máximo una consulta por turno y reparte el cupo en el mes."""
+    """Reparte el cupo en el mes, salvo unas consultas iniciales seguidas."""
+    result = _turn(source, ask, now)
+    for _ in range(_START - 1):
+        state = _object(_load().get(source))
+        if result.failed or state.get("used", 0) >= _START * 2 or len(result) >= 40:
+            break
+        result = _turn(source, ask, now, starting=True)
+    return result
+
+
+def _turn(source, ask, now=None, starting=False):
     now = now or time.time()
     month = time.strftime("%Y-%m", time.gmtime(now))
     state = _object(_load().get(source))
@@ -109,7 +127,7 @@ def _rotate(source, ask, now=None):
     rows = {url: item for url, item in _object(state.get("rows")).items()
             if isinstance(item, dict) and now - item.get("seen", 0) < _KEEP * 86400}
     failed = bool(state.get("failed"))
-    if used < limit and now - state.get("last", 0) >= max(900, 31 * 86400 / limit):
+    if used < limit and (starting or now - state.get("last", 0) >= max(900, 31 * 86400 / limit)):
         queries = [q.strip() for q in os.getenv(_QUERIES[source], "").split(";") if q.strip()] or _DEFAULTS[source]
         turn = state.get("turn", 0)
         # Anotar el gasto antes de consultar. Un fallo también consume cupo.
@@ -132,23 +150,28 @@ def _rotate(source, ask, now=None):
 
 
 def _google_job(item):
-    if _text(item.get("job_country")).upper() != "CO":
+    # La consulta ya pide Colombia y Google suele dejar vacíos el país y la ciudad.
+    if _text(item.get("job_country")).upper() not in {"", "CO"}:
         return None
     options = [item.get("job_apply_link"),
                *(_object(o).get("apply_link") for o in item.get("apply_options") or [])]
     # Preferir la ficha de LinkedIn. Los destinos desconocidos se descartan.
     links = [(LINKEDIN, url) for url in map(linkedin_url, options) if url]
     links += [link for link in map(colombia._apply_url, options) if link]
+    links += [(JOOBLE, match[1]) for match in (_JOOBLE.fullmatch(_text(url)) for url in options) if match]
     if not links:
         return None
     publisher, url = links[0]
     title = _text(item.get("job_title"))
+    # «Bogotá     •  a través de LinkedIn»
+    place = _text(item.get("job_city")) or _text(item.get("job_location")).split("•")[0].strip()
+    kind = _text(item.get("job_employment_type")).lower()
     description = _plain(_text(item.get("job_description"))[:20000])
     row = {
         "title": title, "company": _text(item.get("employer_name")) or "Empresa no informada",
-        "location": _city(item.get("job_city") or item.get("job_state")), "url": url, "publisher": publisher,
+        "location": _city(place), "url": url, "publisher": publisher,
         "published": _text(item.get("job_posted_at_datetime_utc"))[:10],
-        "contract": _KINDS.get(_text(item.get("job_employment_type")).upper().replace("-", "").replace(" ", ""), ""),
+        "contract": next((label for key, label in _KINDS if key in kind), ""),
         "description": f"Encontrada mediante Google Empleos. Consulta las funciones y los requisitos en {publisher}.",
         "signals": signals.read(title, description),
     }
@@ -163,7 +186,7 @@ def _google_job(item):
 def _google(fetch):
     def ask(query):
         url = "https://api.openwebninja.com/jsearch/search-v2?" + urlencode(
-            {"query": query, "country": "co", "language": "es", "date_posted": "week"})
+            {"query": query, "country": "co", "language": "es", "date_posted": "month"})
         data = _object(json.loads(fetch(url, headers={"x-api-key": _key(GOOGLE)}))).get("data")
         jobs = data.get("jobs") if isinstance(data, dict) else data
         return [row for row in map(_google_job, _items(jobs)) if row]

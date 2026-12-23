@@ -50,19 +50,35 @@ class KeyedTest(unittest.TestCase):
         self.assertEqual(self.calls[0][1]["headers"], {"x-api-key": "clave-de-prueba"})
         self.assertNotIn("clave", self.calls[0][0])
 
+    def test_reads_the_answer_google_gives_for_colombia(self):
+        real = {**JOB, "job_country": None, "job_city": None, "job_location": "La Estrella, Antioquia     •  a través de LinkedIn",
+                "job_employment_type": "Tiempo completo y Pasantía"}
+        jooble = {**real, "job_title": "Otro cargo", "apply_options": [], "job_apply_link": "https://co.jooble.org/jdp/-8725504140759592125"}
+        jobs = {job["publisher"]: job for job in catalog.prepare(keyed.GOOGLE, self.google(real, jooble))}
+        self.assertEqual(set(jobs), {"LinkedIn", "Jooble"})
+        self.assertEqual((jobs["LinkedIn"]["location"], jobs["LinkedIn"]["contract"]), ("La Estrella", "Práctica o pasantía"))
+
+    def test_a_new_key_starts_with_several_queries(self):
+        asked = []
+        for _ in range(3):
+            keyed._rotate(keyed.GOOGLE, lambda q: asked.append(q) or [])
+        self.assertEqual(len(set(asked)), len(asked))
+        self.assertLessEqual(len(asked), keyed._START * 2)
+
     def test_undated_offers_are_kept_without_inventing_a_date(self):
         job, = catalog.prepare(keyed.GOOGLE, self.google({**JOB, "job_posted_at_datetime_utc": None}))
         self.assertEqual(job["published"], "")
 
     def test_quota_survives_restarts(self):
-        self.google(JOB)
-        self.assertEqual(len(self.calls), 1)
-        self.assertEqual(len(self.google(JOB)), 1)
-        self.assertEqual(self.calls, [])
+        with patch.object(keyed, "_START", 1):
+            self.google(JOB)
+            self.assertEqual(len(self.calls), 1)
+            self.assertEqual(len(self.google(JOB)), 1)
+            self.assertEqual(self.calls, [])
 
     def test_quota_rotates_queries_and_stops_at_the_limit(self):
         asked = []
-        with patch.dict(os.environ, {"CAMELLO_JSEARCH_LIMIT": "2", "CAMELLO_JSEARCH_QUERIES": "uno; dos"}):
+        with patch.dict(os.environ, {"CAMELLO_JSEARCH_LIMIT": "2", "CAMELLO_JSEARCH_QUERIES": "uno; dos"}), patch.object(keyed, "_START", 1):
             for day in (0, 1, 16, 30):  # Enero de 2027.
                 keyed._rotate(keyed.GOOGLE, lambda q: asked.append(q) or [], 1_798_761_600 + day * 86400)
             self.assertEqual(asked, ["uno", "dos"])

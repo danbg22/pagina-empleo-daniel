@@ -88,7 +88,7 @@ Las claves son opcionales y van en variables de entorno, nunca en Git:
 | --- | --- |
 | `CAMELLO_JSEARCH_KEY` | Clave de [JSearch](https://www.openwebninja.com/api/jsearch). El plan gratuito tiene 200 consultas al mes. |
 | `CAMELLO_JOOBLE_KEY` | Clave de [Jooble](https://jooble.org/api/about). |
-| `CAMELLO_JSEARCH_LIMIT`, `CAMELLO_JOOBLE_LIMIT` | Consultas por mes. Por defecto 185 y 60. |
+| `CAMELLO_JSEARCH_LIMIT`, `CAMELLO_JOOBLE_LIMIT` | Consultas por mes. Por defecto 170 y 60. |
 | `CAMELLO_JSEARCH_QUERIES`, `CAMELLO_JOOBLE_QUERIES` | Búsquedas que se rotan, separadas por punto y coma. |
 
 En Codespaces se crean en GitHub → Settings → Codespaces → Secrets, con acceso a este repositorio. Después hay que reiniciar el codespace. `python3 -m backend.providers.keyed` hace una prueba y dice cuántas ofertas son de LinkedIn. El cupo se reparte durante el mes y se conserva al reiniciar en `~/.config/camello/buscadores.json`. Antes de publicar Camello, revisa las condiciones de cada servicio y de los portales de origen.
