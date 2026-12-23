@@ -38,7 +38,8 @@ List<(String, Uri)> linkedInSearches(MatchProfile me) {
       ('Prácticas', linkedInSearch('practicante ${me.career}', me)),
     if (role.isNotEmpty)
       ('Remoto en Colombia', linkedInSearch(role, me, remote: true)),
-    for (final skill in me.topSkills.take(3)) (skill, linkedInSearch(skill, me)),
+    for (final skill in me.topSkills.take(3))
+      (skill, linkedInSearch(skill, me)),
   ];
 }
 

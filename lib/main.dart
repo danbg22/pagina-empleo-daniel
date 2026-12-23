@@ -987,30 +987,33 @@ class _HomeState extends State<Home> {
                           spacing: 10,
                           runSpacing: 10,
                           children: [
-                        FilledButton.icon(
-                          key: const ValueKey('preferences'),
-                          onPressed: preferences,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: lime,
-                            foregroundColor: night,
-                          ),
-                          icon: const Icon(Icons.tune_rounded, size: 18),
-                          label: Text(
-                            me.ready
-                                ? 'Editar preferencias'
-                                : 'Personalizar con mi perfil',
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('linkedin'),
-                          onPressed: showLinkedIn,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: white,
-                            side: const BorderSide(color: Colors.white38),
-                          ),
-                          icon: const Icon(Icons.work_outline_rounded, size: 18),
-                          label: const Text('Buscar en LinkedIn'),
-                        ),
+                            FilledButton.icon(
+                              key: const ValueKey('preferences'),
+                              onPressed: preferences,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: lime,
+                                foregroundColor: night,
+                              ),
+                              icon: const Icon(Icons.tune_rounded, size: 18),
+                              label: Text(
+                                me.ready
+                                    ? 'Editar preferencias'
+                                    : 'Personalizar con mi perfil',
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: const ValueKey('linkedin'),
+                              onPressed: showLinkedIn,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: white,
+                                side: const BorderSide(color: Colors.white38),
+                              ),
+                              icon: const Icon(
+                                Icons.work_outline_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Buscar en LinkedIn'),
+                            ),
                           ],
                         ),
                       ],

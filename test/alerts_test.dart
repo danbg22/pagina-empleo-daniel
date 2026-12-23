@@ -87,7 +87,11 @@ void main() {
     expect((copy.every, copy.level, copy.inbox.length), (240, 70, 1));
     copy.restart();
     expect(copy.review(found([job('10')]), now, today), isEmpty);
-    final broken = Alerts({'every': 7, 'level': 'x', 'unread': ['nada']});
+    final broken = Alerts({
+      'every': 7,
+      'level': 'x',
+      'unread': ['nada'],
+    });
     expect((broken.every, broken.level, broken.unread.length), (60, 50, 0));
   });
 

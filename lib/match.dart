@@ -527,13 +527,7 @@ Fit? fit(Job job, MatchProfile me, DateTime today) {
             r == 'Bolsa de empleo de una universidad',
       ) &&
       !const {'Maestría', 'Doctorado'}.contains(job.field('education'));
-  return Fit(
-    job,
-    score.clamp(0, 99),
-    reasons,
-    cautions,
-    suitable: suitable,
-  );
+  return Fit(job, score.clamp(0, 99), reasons, cautions, suitable: suitable);
 }
 
 List<Fit> rankFor(Iterable<Job> jobs, MatchProfile me, DateTime today) {

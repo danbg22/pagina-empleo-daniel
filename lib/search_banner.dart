@@ -17,6 +17,7 @@ const _cities = [
   'Ibagué',
   'Villavicencio',
 ];
+
 /// Cargo y ciudad en una sola barra.
 class Criteria extends StatelessWidget {
   const Criteria({
