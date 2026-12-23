@@ -37,18 +37,15 @@ def _digest(secret, data):
     return hmac.new(secret, data, hashlib.sha256).hexdigest()
 
 
-def normalize(email, password, name, document, secret) -> tuple[str, str, str]:
-    """Valida el registro y deriva el identificador privado de la cédula."""
+def normalize(email, password, name) -> tuple[str, str]:
+    """Valida el registro y normaliza el correo y el nombre."""
     from .firebase_auth import _credentials
     email = _credentials(email, password, registering=True)["email"]
     name = " ".join(name.split()) if isinstance(name, str) else ""
     if (not 2 <= len(name) <= 100 or sum(c.isalpha() for c in name) < 2
             or not all(c.isalpha() or c in " '-’" for c in name)):
         raise _error(400, "Revisa tu nombre completo.")
-    number = re.sub(r"[. ]", "", document) if isinstance(document, str) else ""
-    if not re.fullmatch(r"[1-9][0-9]{4,9}", number):
-        raise _error(400, "Revisa el número de cédula.")
-    return email, name, _digest(secret, b"camello:cc:v1:" + number.encode())
+    return email, name
 
 
 def _derive(password, salt):
@@ -117,8 +114,10 @@ class LocalProfiles:
                 raise _error(503, "La clave de perfiles no coincide con la base de datos local.")
             db.execute("""CREATE TABLE IF NOT EXISTS profiles (
                 uid TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL,
-                email_hash TEXT NOT NULL UNIQUE, document_hash TEXT NOT NULL UNIQUE)""")
-            if "profession" not in {row[1] for row in db.execute("PRAGMA table_info(profiles)")}:
+                email_hash TEXT NOT NULL UNIQUE)""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(profiles)")}
+            self._legacy_schema = "document_hash" in columns
+            if "profession" not in columns:
                 db.execute("ALTER TABLE profiles ADD COLUMN profession TEXT NOT NULL DEFAULT ''")
             db.execute("""CREATE TABLE IF NOT EXISTS bookmarks (
                 uid TEXT NOT NULL REFERENCES profiles(uid), job TEXT NOT NULL, PRIMARY KEY(uid, job))""")
@@ -142,14 +141,19 @@ class LocalProfiles:
         except UnicodeError:
             raise _error(400, "Revisa el correo electrónico.") from None
 
-    def register(self, email, password, name, document, profession=""):
-        email, name, document_key = normalize(email, password, name, document, self._secret)
+    def register(self, email, password, name, profession=""):
+        email, name = normalize(email, password, name)
         uid = secrets.token_hex(16)
-        values = uid, name, hash_password(password), self._email_key(email), document_key, profession
-        # Las dos restricciones UNIQUE se comprueban en una única escritura.
+        values = uid, name, hash_password(password), self._email_key(email), profession
         with self._db() as db:
-            added = db.execute("""INSERT INTO profiles(uid, name, password_hash, email_hash, document_hash, profession)
-                                 VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""", values)
+            if self._legacy_schema:
+                # La columna antigua exige un valor único. El UID aleatorio evita
+                # modificar los perfiles existentes o pedir datos adicionales.
+                added = db.execute("""INSERT INTO profiles(uid, name, password_hash, email_hash, profession, document_hash)
+                                     VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""", (*values, uid))
+            else:
+                added = db.execute("""INSERT INTO profiles(uid, name, password_hash, email_hash, profession)
+                                     VALUES(?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""", values)
             if added.rowcount != 1:
                 raise _error(409, _CONFLICT)
         return {"uid": uid, "name": name, "email": email, "idToken": uid, "profession": profession, "saved": []}

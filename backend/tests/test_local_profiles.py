@@ -20,26 +20,23 @@ SECRET = b"z" * 32
 EMAIL = "ejemplo@example.invalid"
 PASSWORD = "contraseña sintética de pruebas"
 NAME = "María O’Neill"
-DOCUMENT = "9876543210"
 JOB = "a" * 24
 
 
 class ValidatorsTest(unittest.TestCase):
     def test_consistent_normalization_for_local_and_cloud(self):
-        digest = hmac.new(SECRET, b"camello:cc:v1:" + DOCUMENT.encode(), hashlib.sha256).hexdigest()
         self.assertEqual(
-            local.normalize("  " + EMAIL.upper(), PASSWORD, "  María   O’Neill ", "9.876.543.210", SECRET),
-            (EMAIL, NAME, digest),
+            local.normalize("  " + EMAIL.upper(), PASSWORD, "  María   O’Neill "),
+            (EMAIL, NAME),
         )
 
     def test_validation_precedes_password_derivation(self):
         for args in (
-            (None, PASSWORD, NAME, DOCUMENT), (EMAIL, "corta", NAME, DOCUMENT),
-            (EMAIL, PASSWORD, "12", DOCUMENT), (EMAIL, PASSWORD, "---", DOCUMENT),
-            (EMAIL, PASSWORD, NAME, "0123456"), (EMAIL, PASSWORD, NAME, "123/456"),
+            (None, PASSWORD, NAME), (EMAIL, "corta", NAME),
+            (EMAIL, PASSWORD, "12"), (EMAIL, PASSWORD, "---"),
         ):
             with self.assertRaises(FirebaseError) as raised:
-                local.normalize(*args, SECRET)
+                local.normalize(*args)
             self.assertEqual(raised.exception.status, 400)
 
     def test_scrypt_with_random_salt_and_fixed_cost(self):
@@ -66,9 +63,20 @@ class LocalProfilesTest(unittest.TestCase):
         self.path = Path(temp.name) / "camello" / "profiles.sqlite3"
         self.store = local.LocalProfiles(self.path, SECRET)
 
+    def test_registration_with_legacy_required_column(self):
+        first = self.store.register(EMAIL, PASSWORD, NAME)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("ALTER TABLE profiles ADD COLUMN document_hash TEXT NOT NULL DEFAULT 'legacy'")
+            db.execute("CREATE UNIQUE INDEX legacy_unique ON profiles(document_hash)")
+        store = local.LocalProfiles(self.path, SECRET)
+        store.register("otra@example.invalid", PASSWORD, NAME)
+        self.assertEqual(store.login(EMAIL, PASSWORD)["uid"], first["uid"])
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT document_hash FROM profiles WHERE uid=?", (first["uid"],)).fetchone(), ("legacy",))
+
     def test_bookmarks_and_profession_by_account(self):
-        first = self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT, "Abogada")
-        self.store.register("otro@example.invalid", PASSWORD, NAME, "12345678")
+        first = self.store.register(EMAIL, PASSWORD, NAME, "Abogada")
+        self.store.register("otro@example.invalid", PASSWORD, NAME)
         self.store.bookmark(first["uid"], JOB, True)
         self.store.bookmark(first["uid"], JOB, True)
         store = local.LocalProfiles(self.path, SECRET)
@@ -80,19 +88,18 @@ class LocalProfilesTest(unittest.TestCase):
     def test_private_file_and_login_after_restart(self):
         if os.name == "posix":
             self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
-        user = self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT)
+        user = self.store.register(EMAIL, PASSWORD, NAME)
         self.assertEqual(set(user), {"uid", "idToken", "name", "email", "profession", "saved"})
         self.assertEqual(user["idToken"], user["uid"])
         self.assertEqual(user["name"], NAME)
         self.assertEqual(local.LocalProfiles(self.path, SECRET).login(EMAIL.upper(), PASSWORD), user)
         data = self.path.read_bytes()
-        for private in (PASSWORD.encode(), EMAIL.encode(), DOCUMENT.encode(), SECRET):
+        for private in (PASSWORD.encode(), EMAIL.encode(), SECRET):
             self.assertNotIn(private, data)
         self.assertIn(hmac.new(SECRET, b"camello:email:v1:" + EMAIL.encode(), hashlib.sha256).hexdigest().encode(), data)
-        self.assertIn(hmac.new(SECRET, b"camello:cc:v1:" + DOCUMENT.encode(), hashlib.sha256).hexdigest().encode(), data)
 
     def test_invalid_login_same_response_for_absent_or_existing_account(self):
-        self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT)
+        self.store.register(EMAIL, PASSWORD, NAME)
         messages = []
         for email in (EMAIL, "ausente@example.invalid"):
             with self.assertRaises(FirebaseError) as raised:
@@ -103,21 +110,20 @@ class LocalProfilesTest(unittest.TestCase):
         self.assertEqual(len(set(messages)), 1)
 
     @patch.object(local, "hash_password", return_value="resultado-simulado")
-    def test_duplicate_user_or_document_cannot_leave_partial_profile(self, _):
-        self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT)
+    def test_duplicate_email_cannot_leave_partial_profile(self, _):
+        self.store.register(EMAIL, PASSWORD, NAME)
         other = "otra@example.invalid"
-        for email, document in ((EMAIL.upper(), "12345678"), (other, "9.876.543.210")):
-            with self.assertRaises(FirebaseError) as raised:
-                self.store.register(email, PASSWORD, NAME, document)
-            self.assertEqual(raised.exception.status, 409)
-        registered = self.store.register(other, PASSWORD, NAME, "12345678")
+        with self.assertRaises(FirebaseError) as raised:
+            self.store.register(EMAIL.upper(), PASSWORD, NAME)
+        self.assertEqual(raised.exception.status, 409)
+        registered = self.store.register(other, PASSWORD, NAME)
         self.assertEqual(registered["email"], other)
 
     @patch.object(local, "hash_password", return_value="resultado-simulado")
-    def test_only_one_concurrent_registration_can_reserve_document(self, _):
+    def test_only_one_concurrent_registration_can_reserve_email(self, _):
         def signup(number):
             try:
-                self.store.register(f"persona{number}@example.invalid", PASSWORD, NAME, DOCUMENT)
+                self.store.register(EMAIL, PASSWORD, NAME)
                 return 201
             except FirebaseError as exc:
                 return exc.status
@@ -130,8 +136,8 @@ class LocalProfilesTest(unittest.TestCase):
     def test_history_is_unique_isolated_and_limited_to_the_last_hundred(self, clock, _):
         # El reloj de Windows puede devolver la misma hora en escrituras consecutivas.
         clock.now.return_value = datetime.fromisoformat("2026-01-01T12:00:00+00:00")
-        uid = self.store.register(EMAIL, PASSWORD, NAME, DOCUMENT)["idToken"]
-        other = self.store.register("otra@example.invalid", PASSWORD, NAME, "12345678")["idToken"]
+        uid = self.store.register(EMAIL, PASSWORD, NAME)["idToken"]
+        other = self.store.register("otra@example.invalid", PASSWORD, NAME)["idToken"]
         self.assertNotEqual(uid, other)
         self.store.record(other, JOB)
         for i in range(101):

@@ -16,7 +16,7 @@ from backend import profiles, server
 JOB = "a" * 24
 OTHER = "b" * 24
 LOGIN = {"email": "maria@example.invalid", "password": "contraseña de prueba"}
-REGISTER = LOGIN | {"document": "12345678", "name": "María Gómez", "consent": True}
+REGISTER = LOGIN | {"name": "María Gómez", "consent": True}
 
 
 def private_user(*args):
@@ -61,7 +61,7 @@ class SessionHttpTest(unittest.TestCase):
             self.assertEqual(response.status, expected, raw)
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
             self.assertIsNone(response.getheader("Access-Control-Allow-Origin"))
-            for forbidden in ("token-privado", "renovacion-privada", REGISTER["document"], LOGIN["password"]):
+            for forbidden in ("token-privado", "renovacion-privada", LOGIN["password"]):
                 self.assertNotIn(forbidden, raw.decode())
             return json.loads(raw), response.getheader("Set-Cookie")
         finally:
@@ -102,7 +102,7 @@ class SessionHttpTest(unittest.TestCase):
         self.store.register.assert_not_called()
         data, cookie = self.request("register", REGISTER)
         self.store.register.assert_called_once_with(
-            LOGIN["email"], LOGIN["password"], REGISTER["name"], REGISTER["document"])
+            LOGIN["email"], LOGIN["password"], REGISTER["name"], "")
         self.assertEqual(set(data["user"]), {"uid", "email", "name", "views"})
         self.assertEqual(data["user"]["views"], [])
         self.assertIsNotNone(cookie)
@@ -243,18 +243,18 @@ class FirestoreBridgeTest(unittest.TestCase):
         self.provider = profiles.FirestoreProfiles("camello-pruebas", b"x" * 32)
 
     @patch.object(profiles, "hash_password", return_value="verificador")
-    def test_registration_sends_only_digest_and_verifier_to_bridge(self, _):
+    def test_registration_sends_verifier_without_document_to_bridge(self, _):
         self.run.return_value.stdout = '{"value":{}}'
-        user = self.provider.register(LOGIN["email"], LOGIN["password"], REGISTER["name"], REGISTER["document"])
+        user = self.provider.register(LOGIN["email"], LOGIN["password"], REGISTER["name"])
         options = self.run.call_args.kwargs
         self.assertNotIn("GITHUB_TOKEN", options["env"])
         self.assertNotIn("CAMELLO_PROFILE_SECRET", options["env"])
         body = json.loads(options["input"])
         self.assertEqual(body["action"], "register")
         self.assertEqual(body["uid"], user["uid"])
-        self.assertRegex(body["data"]["digest"], "^[0-9a-f]{64}$")
+        self.assertNotIn("digest", body["data"])
         self.assertEqual(body["data"]["verifier"], "verificador")
-        self.assertNotIn(REGISTER["document"], str(body))
+        self.assertNotIn("document", body["data"])
         self.assertNotIn(LOGIN["password"], str(body))
 
     @patch.object(profiles, "verify_password", return_value=False)

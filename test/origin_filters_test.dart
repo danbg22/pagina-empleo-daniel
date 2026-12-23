@@ -37,6 +37,39 @@ void main() {
     },
   );
   testWidgets(
+    'El mosaico ordena de izquierda a derecha sin distinguir tildes',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final filters = Filters();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: camelloTheme(),
+          home: Scaffold(
+            body: OriginFilters(
+              options: originOptions([
+                ...jobs,
+                listing('Ágil', 'Lever', 'Remoto'),
+              ], filters),
+              filters: filters,
+              onChanged: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('all-origins')));
+      await tester.pumpAndSettle();
+      Offset pos(String label) => tester.getTopLeft(
+        find.descendant(of: find.byType(GridView), matching: find.text(label)),
+      );
+      expect(pos('Ágil').dx, lessThan(pos('Cerrejón').dx));
+      expect(pos('Cerrejón').dx, lessThan(pos('Drummond').dx));
+      expect(pos('Lever').dy, greaterThan(pos('Drummond').dy));
+      expect(pos('Lever').dx, lessThan(pos('Magneto').dx));
+    },
+  );
+  testWidgets(
     'Permite elegir, buscar sin tildes y quitar las opciones en móvil',
     (tester) async {
       tester.view.physicalSize = const Size(320, 700);

@@ -21,10 +21,8 @@ async function run(input) {
   const create = (name, obj) => ({update:{name,fields:fields(obj)},currentDocument:{exists:false}});
   switch (action) {
     case 'register':
-      if (!/^[0-9a-f]{64}$/.test(data.digest)) throw Error();
       await api.post(path+':commit', {writes:[
-        create(profile,{email:data.email, name:data.name, profession:data.profession, verifier:data.verifier, registeredAt:new Date().toISOString()}),
-        create(root+'/documentsByHash/'+data.digest,{uid})
+        create(profile,{email:data.email, name:data.name, profession:data.profession, verifier:data.verifier, registeredAt:new Date().toISOString()})
       ]},silent);
       return {};
     case 'login': {

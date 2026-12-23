@@ -667,13 +667,12 @@ class _RegistrationState extends State<Registration> {
   final name = TextEditingController(),
       profession = TextEditingController(),
       email = TextEditingController(),
-      cc = TextEditingController(),
       password = TextEditingController();
   bool busy = false, consent = false, hidden = true;
   String error = '';
   @override
   void dispose() {
-    for (final c in [name, profession, email, cc, password]) {
+    for (final c in [name, profession, email, password]) {
       c.dispose();
     }
     super.dispose();
@@ -690,7 +689,6 @@ class _RegistrationState extends State<Registration> {
         'email': email.text.trim(),
         'password': password.text,
         if (widget.register) ...{
-          'document': cc.text.trim(),
           'name': name.text.trim(),
           'profession': profession.text.trim(),
           'consent': consent,
@@ -842,12 +840,6 @@ class _RegistrationState extends State<Registration> {
                             email,
                             TextInputType.emailAddress,
                           ),
-                          if (create)
-                            field(
-                              'Cédula de ciudadanía',
-                              cc,
-                              TextInputType.number,
-                            ),
                           field(
                             create
                                 ? 'Contraseña · mínimo 12 caracteres'
@@ -857,10 +849,6 @@ class _RegistrationState extends State<Registration> {
                             secret: true,
                           ),
                           if (create) ...[
-                            Text(
-                              'Usamos una huella protegida de la cédula para evitar duplicados. No conservamos el número ni comprobamos tu identidad ante la Registraduría.',
-                              style: type(12, medium, muted),
-                            ),
                             CheckboxListTile(
                               contentPadding: EdgeInsets.zero,
                               value: consent,
@@ -900,7 +888,6 @@ class _RegistrationState extends State<Registration> {
                                     setState(() {
                                       error = '';
                                       password.clear();
-                                      cc.clear();
                                     });
                                     widget.switchMode(!create);
                                   },

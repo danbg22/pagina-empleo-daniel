@@ -17,16 +17,6 @@ const _cities = [
   'Ibagué',
   'Villavicencio',
 ];
-const _ideas = [
-  'Auxiliar contable',
-  'Ventas',
-  'Logística',
-  'Enfermería',
-  'Desarrollador',
-  'Ingeniero',
-  'Diseño',
-];
-
 /// Cargo y ciudad en una sola barra.
 class Criteria extends StatelessWidget {
   const Criteria({
@@ -165,43 +155,6 @@ class Criteria extends StatelessWidget {
                   ),
                   space,
                   bar,
-                  gap,
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.lightbulb_outline_rounded,
-                        color: aqua,
-                        size: 16,
-                      ),
-                      gap,
-                      Expanded(
-                        child: Text(
-                          'Prueba con «seguridad y salud para el trabajo» o «ventas sin experiencia en Cali».',
-                          style: type(12.5, medium, dim),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final idea in _ideas)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ActionChip(
-                              label: Text(idea),
-                              labelStyle: type(12.5, bold, dim),
-                              backgroundColor: const Color(0xff1a4246),
-                              side: BorderSide.none,
-                              shape: const StadiumBorder(),
-                              onPressed: () => pick(term, idea),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),

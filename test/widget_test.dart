@@ -302,6 +302,8 @@ void main() {
     expect(find.text('Ingresa para guardar ofertas.'), findsOneWidget);
     await tap(tester, find.text('Ingresar'));
     await tap(tester, find.text('Crear una cuenta'));
+    expect(find.textContaining('Cédula'), findsNothing);
+    expect(find.textContaining('huella protegida'), findsNothing);
     expect(find.text('Profesión (opcional)'), findsOneWidget);
     expect(find.text('Crea tu perfil'), findsOneWidget);
     await tap(tester, find.text('Volver'));

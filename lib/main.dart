@@ -713,11 +713,7 @@ class _HomeState extends State<Home> {
                   if (results.error != null)
                     alert(results.error!, retry: true)
                   else if (results.warning != null)
-                    alert(results.warning!, retry: true)
-                  else if (results.incomplete && !results.busy)
-                    alert(
-                      'Algunos portales no respondieron. Mostramos las ofertas disponibles.',
-                    ),
+                    alert(results.warning!, retry: true),
                   if (results.growing && !results.loading && !results.busy) ...[
                     Text(
                       'Seguimos consultando ofertas por departamento. Los resultados se actualizan aquí.',

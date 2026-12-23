@@ -1,7 +1,5 @@
 """Las pruebas sustituyen Authentication y OAuth. Firestore solo se prueba en loopback."""
 
-import hashlib
-import hmac
 import io
 import json
 import os
@@ -24,8 +22,7 @@ USER = {"localId": "usuario1", "email": EMAIL}
 AUTH = {"idToken": "sesion", "refreshToken": "renovacion", "expiresIn": "3600"}
 PROFILE = {"fields": fb._fields(uid="usuario1", email=EMAIL, name="María Gómez")}
 JOB = "a" * 24
-CONFIG = {"CAMELLO_FIREBASE_PROJECT_ID": PROJECT, "CAMELLO_FIREBASE_API_KEY": KEY,
-          "CAMELLO_PROFILE_SECRET": SECRET.decode()}
+CONFIG = {"CAMELLO_FIREBASE_PROJECT_ID": PROJECT, "CAMELLO_FIREBASE_API_KEY": KEY}
 
 
 class ConfigurationTest(unittest.TestCase):
@@ -42,7 +39,6 @@ class ConfigurationTest(unittest.TestCase):
             {"CAMELLO_FIREBASE_USE_ADC": "1", "CAMELLO_FIREBASE_SERVICE_ACCOUNT": "{}"},
             {"CAMELLO_FIREBASE_USE_ADC": "1", "CAMELLO_FIRESTORE_PROJECT": PROJECT},
             {"CAMELLO_FIREBASE_USE_ADC": "1", "CAMELLO_FIREBASE_PROJECT_ID": "otro"},
-            {"CAMELLO_FIREBASE_USE_ADC": "1", "CAMELLO_PROFILE_SECRET": "corta"},
         ):
             with self.subTest(keys=extra.keys()), patch.dict(os.environ, CONFIG | extra, clear=True), \
                     patch.object(fb, "_local_adc") as read, self.assertRaises(fb.FirebaseError) as error:
@@ -88,7 +84,7 @@ class ConfigurationTest(unittest.TestCase):
 
 class FirebaseAuthTest(unittest.TestCase):
     def setUp(self):
-        self.provider = fb.FirebaseAuth(PROJECT, KEY, SECRET,
+        self.provider = fb.FirebaseAuth(PROJECT, KEY,
                                         SimpleNamespace(valid=True, token="iam", quota_project_id=None))
         self.config = {"projectId": PROJECT}
         self.lookup = {"users": [USER]}
@@ -99,46 +95,42 @@ class FirebaseAuthTest(unittest.TestCase):
     def test_wrong_web_project_stops_before_sending_personal_data(self):
         self.call.return_value = {"projectId": "otro"}
         with self.assertRaises(fb.FirebaseError):
-            self.provider.register(EMAIL, PASSWORD, "María", "12345678")
+            self.provider.register(EMAIL, PASSWORD, "María")
         self.call.assert_called_once_with(f"{fb._AUTH}/projects?key={KEY}")
 
     def test_invalid_registration_does_not_reach_google(self):
-        for args in (("correo", PASSWORD, "María", "12345678"), (EMAIL, "corta", "María", "12345678"),
-                     (EMAIL, PASSWORD, "12345678", "12345678"), (EMAIL, PASSWORD, "---", "12345678"),
-                     (EMAIL, PASSWORD, "María", "01234567"), (EMAIL, PASSWORD, "María", "12/345")):
+        for args in (("correo", PASSWORD, "María"), (EMAIL, "corta", "María"),
+                     (EMAIL, PASSWORD, "12345678"), (EMAIL, PASSWORD, "---"),
+                     (EMAIL, PASSWORD, None)):
             with self.assertRaises(fb.FirebaseError) as error:
                 self.provider.register(*args)
             self.assertEqual(error.exception.status, 400)
         self.call.assert_not_called()
 
-    def test_registration_reserves_profile_and_hmac_atomically(self):
-        self.call.side_effect = [self.config, None, AUTH, self.lookup, {}, self.lookup, PROFILE]
-        data = self.provider.register(EMAIL, PASSWORD, " María   Gómez ", "12.345.678")
-        profile, reservation = self.call.call_args_list[4].args[1]["writes"]
+    def test_registration_creates_only_profile(self):
+        self.call.side_effect = [self.config, AUTH, self.lookup, {}, self.lookup, PROFILE]
+        data = self.provider.register(EMAIL, PASSWORD, " María   Gómez ")
+        profile, = self.call.call_args_list[3].args[1]["writes"]
         self.assertEqual(profile["update"]["fields"], PROFILE["fields"])
-        expected = hmac.new(SECRET, b"camello:cc:v1:12345678", hashlib.sha256).hexdigest()
-        self.assertTrue(reservation["update"]["name"].endswith("/documentsByHash/" + expected))
-        self.assertEqual(reservation["update"]["fields"], fb._fields(uid="usuario1"))
-        for write in (profile, reservation):
-            self.assertEqual(write["currentDocument"], {"exists": False})
-        for private in ("12345678", "12.345.678", SECRET.decode()):
-            self.assertNotIn(private, str(self.call.call_args_list))
+        self.assertEqual(profile["currentDocument"], {"exists": False})
+        self.assertNotIn("documentsByHash", str(self.call.call_args_list))
         self.assertEqual(set(data), {"uid", "name", "email", "idToken", "refreshToken", "expiresIn"})
         self.assertEqual(data["expiresIn"], 3600)
-        self.assertNotIn(PASSWORD, str(profile) + str(reservation) + str(data))
+        self.assertNotIn(PASSWORD, str(profile) + str(data))
 
-    def test_existing_document_never_triggers_signup(self):
-        self.call.side_effect = [self.config, {"name": "reserva"}]
+    def test_existing_profile_is_never_overwritten(self):
+        self.call.side_effect = [self.config, fb.FirebaseError(409, fb._CONFLICT), AUTH,
+                                 self.lookup, fb.FirebaseError(409, fb._CONFLICT)]
         with self.assertRaises(fb.FirebaseError) as error:
-            self.provider.register(EMAIL, PASSWORD, "María Gómez", "12345678")
+            self.provider.register(EMAIL, PASSWORD, "María Gómez")
         self.assertEqual(error.exception.status, 409)
-        self.assertEqual(self.call.call_count, 2)
+        self.assertEqual(self.call.call_args.args[1]["writes"][0]["currentDocument"], {"exists": False})
 
     def test_interrupted_registration_requires_matching_password(self):
-        self.call.side_effect = [self.config, None, fb.FirebaseError(409, fb._CONFLICT),
+        self.call.side_effect = [self.config, fb.FirebaseError(409, fb._CONFLICT),
                                  fb.FirebaseError(401, fb._LOGIN)]
         with self.assertRaises(fb.FirebaseError) as error:
-            self.provider.register(EMAIL, PASSWORD, "María Gómez", "12345678")
+            self.provider.register(EMAIL, PASSWORD, "María Gómez")
         self.assertEqual(error.exception.status, 409)
         self.assertIn("signInWithPassword", self.call.call_args.args[0])
         self.assertNotIn(":commit", str(self.call.call_args_list))
@@ -221,7 +213,7 @@ class TransportTest(unittest.TestCase):
         account = SimpleNamespace(valid=False, token="oauth", quota_project_id=PROJECT)
         account.refresh = lambda request: request(url=fb._OAUTH, method="POST")
         with patch.dict(sys.modules, {"google.auth.transport.requests": oauth}):
-            provider = fb.FirebaseAuth(PROJECT, KEY, SECRET, account)
+            provider = fb.FirebaseAuth(PROJECT, KEY, account)
             self.assertEqual(provider._token(), "oauth")
             oauth.Request.return_value.assert_called_once_with(
                 url=fb._OAUTH, method="POST", timeout=10, allow_redirects=False)
@@ -237,7 +229,7 @@ if os.getenv("FIRESTORE_EMULATOR_HOST") == "127.0.0.1:8188":
         def test_iam_only_atomic_registration_and_clicks(self):
             endpoint = "http://127.0.0.1:8188/v1"
             uid = secrets.token_hex(8)
-            provider = fb.FirebaseAuth("demo-camello", KEY, secrets.token_bytes(32),
+            provider = fb.FirebaseAuth("demo-camello", KEY,
                                        SimpleNamespace(valid=True, token="owner", quota_project_id=None))
             provider._checked = True
             user = {"users": [USER | {"localId": uid}]}
@@ -250,13 +242,11 @@ if os.getenv("FIRESTORE_EMULATOR_HOST") == "127.0.0.1:8188":
 
             with patch.object(fb, "_STORE", endpoint), patch.object(fb, "_request", local), \
                     patch.dict(os.environ, {"no_proxy": "127.0.0.1"}):
-                registered = provider.register(EMAIL, PASSWORD, "María Gómez", "12345678")
+                registered = provider.register(EMAIL, PASSWORD, "María Gómez")
                 self.assertEqual(registered["uid"], uid)
                 with self.assertRaises(fb.FirebaseError) as failure:
-                    provider.register(EMAIL, PASSWORD, "María Alterada", "98765432")
+                    provider.register(EMAIL, PASSWORD, "María Alterada")
                 self.assertEqual(failure.exception.status, 409)
-                digest = hmac.new(provider._secret, b"camello:cc:v1:98765432", hashlib.sha256).hexdigest()
-                self.assertIsNone(provider._firestore(f"/documentsByHash/{digest}", missing=True))
                 provider.record("sesion", JOB)
                 provider.record("sesion", JOB)
                 view, = provider.history("sesion")
@@ -264,7 +254,7 @@ if os.getenv("FIRESTORE_EMULATOR_HOST") == "127.0.0.1:8188":
                 stored = provider._firestore(f"/profiles/{uid}/views/{JOB}")
                 self.assertEqual(stored["fields"]["count"]["integerValue"], "2")
                 self.assertEqual(provider._profile("sesion")["name"], "María Gómez")
-                for target in (f"profiles/{uid}", f"profiles/{uid}/views/{JOB}", f"documentsByHash/{digest}"):
+                for target in (f"profiles/{uid}", f"profiles/{uid}/views/{JOB}"):
                     for method, payload in (("GET", None), ("PATCH", b'{"fields":{}}')):
                         request = Request(f"{endpoint}/{provider._root}/{target}", payload, method=method,
                                           headers={"Content-Type": "application/json"})

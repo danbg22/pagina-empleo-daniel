@@ -61,6 +61,7 @@ class OriginFilters extends StatelessWidget {
   }
 
   Widget chip(OriginOption option, {VoidCallback? refresh}) {
+    final tile = refresh != null;
     final chosen = active(option);
     final portal = option.field == 'publisher';
     final label = option.name == 'Servicio Público de Empleo'
@@ -101,9 +102,12 @@ class OriginFilters extends StatelessWidget {
               refresh?.call();
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              padding: EdgeInsets.symmetric(
+                horizontal: tile ? 16 : 11,
+                vertical: 8,
+              ),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisSize: tile ? MainAxisSize.max : MainAxisSize.min,
                 children: [
                   Icon(
                     chosen
@@ -111,22 +115,23 @@ class OriginFilters extends StatelessWidget {
                         : portal
                         ? Icons.language_rounded
                         : Icons.business_rounded,
-                    size: 15,
+                    size: tile ? 21 : 15,
                     color: chosen ? white : color,
                   ),
-                  const SizedBox(width: 5),
+                  SizedBox(width: tile ? 9 : 5),
                   Flexible(
+                    fit: tile ? FlexFit.tight : FlexFit.loose,
                     child: Text(
                       label,
-                      maxLines: refresh == null ? 1 : 3,
+                      maxLines: tile ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
-                      style: type(12, bold, chosen ? white : color),
+                      style: type(tile ? 14 : 12, bold, chosen ? white : color),
                     ),
                   ),
                   gap,
                   Text(
                     '${option.count}',
-                    style: type(11, heavy, chosen ? white : color),
+                    style: type(tile ? 14 : 11, heavy, chosen ? white : color),
                   ),
                 ],
               ),
@@ -139,12 +144,14 @@ class OriginFilters extends StatelessWidget {
 
   void showAll(BuildContext context) {
     var search = '';
+    final names = {for (final o in options) o: fold(o.name.trim())};
+    final sorted = [...options]..sort((a, b) => names[a]!.compareTo(names[b]!));
     panel(
       context,
       StatefulBuilder(
         builder: (context, update) {
-          final visible = options
-              .where((o) => search.isEmpty || fold(o.name).contains(search))
+          final visible = sorted
+              .where((o) => search.isEmpty || names[o]!.contains(search))
               .toList();
           return Padding(
             padding: const EdgeInsets.all(18),
@@ -154,7 +161,7 @@ class OriginFilters extends StatelessWidget {
                 dialogTitle(context, 'Empresas y portales'),
                 gap,
                 Text(
-                  'Puedes elegir varias opciones. Verás las ofertas de cualquiera de ellas.',
+                  'De A a Z · Elige una o varias opciones.',
                   style: type(13, medium, muted),
                 ),
                 space,
@@ -182,20 +189,38 @@ class OriginFilters extends StatelessWidget {
                             style: type(13, medium, muted),
                           ),
                         )
-                      : ListView.builder(
-                          key: ValueKey(search),
-                          shrinkWrap: true,
-                          itemCount: visible.length,
-                          itemBuilder: (_, i) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: chip(
+                      : LayoutBuilder(
+                          builder: (context, box) {
+                            final columns = box.maxWidth >= 730
+                                ? 3
+                                : box.maxWidth >= 464
+                                ? 2
+                                : 1;
+                            return GridView.builder(
+                              key: ValueKey(search),
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 6,
+                                horizontal: 3,
+                              ),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: columns,
+                                    mainAxisExtent:
+                                        28 +
+                                        MediaQuery.textScalerOf(
+                                          context,
+                                        ).scale(36),
+                                    mainAxisSpacing: 12,
+                                    crossAxisSpacing: 12,
+                                  ),
+                              itemCount: visible.length,
+                              itemBuilder: (_, i) => chip(
                                 visible[i],
                                 refresh: () => update(() {}),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                 ),
                 gap,
@@ -222,6 +247,7 @@ class OriginFilters extends StatelessWidget {
           );
         },
       ),
+      width: 856,
     );
   }
 

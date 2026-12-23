@@ -54,10 +54,10 @@ class FirestoreProfiles:
     def uid(self, email):
         return hmac.new(self.secret, b"camello:email:v1:" + email.encode(), hashlib.sha256).hexdigest()
 
-    def register(self, email, password, name, document, profession=""):
-        email, name, digest = normalize(email, password, name, document, self.secret)
+    def register(self, email, password, name, profession=""):
+        email, name = normalize(email, password, name)
         uid = self.uid(email)
-        self.call('register', uid, email=email, name=name, profession=profession, digest=digest, verifier=hash_password(password))
+        self.call('register', uid, email=email, name=name, profession=profession, verifier=hash_password(password))
         return dict(uid=uid, idToken=uid, email=email, name=name, profession=profession, saved=[])
 
     def login(self, email, password):
@@ -167,8 +167,7 @@ class Sessions:
                 if not isinstance(profession, str) or len(profession) > 90:
                     raise FirebaseError(400, "Revisa la profesión.")
                 profession = " ".join(profession.split())
-                profile = self.profiles.register(*args, data.get('name'), data.get('document'),
-                                                 *([profession] if profession else []))
+                profile = self.profiles.register(*args, data.get('name'), profession)
                 profile["views"] = []
             else:
                 profile = self.profiles.login(*args)

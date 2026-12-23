@@ -2,7 +2,7 @@
 
 Esta guía cubre el adaptador de `backend/firebase_auth.py`. Úsalo cuando quieras que Firebase Authentication gestione el correo y la contraseña y que el servidor guarde el perfil y el historial en Firestore. El buscador y los demás modos de registro pueden funcionar sin activar este adaptador.
 
-**Elige un único modo de cuentas por instalación.** Las cuentas locales y las del modo Firestore con contraseña gestionada por el servidor tienen un esquema distinto. Cambiar de modo requiere migrar las identidades, las reservas de cédula y el historial. El adaptador no hace esa migración automáticamente.
+**Elige un único modo de cuentas por instalación.** Las cuentas locales y las del modo Firestore con contraseña gestionada por el servidor tienen un esquema distinto. Cambiar de modo requiere migrar las identidades y el historial. El adaptador no hace esa migración automáticamente.
 
 ## Preparar un entorno privado
 
@@ -30,7 +30,6 @@ Guarda estas variables en secretos privados del entorno. Mantén las credenciale
 | --- | --- |
 | `CAMELLO_FIREBASE_PROJECT_ID` | ID del proyecto exclusivo de Camello. |
 | `CAMELLO_FIREBASE_API_KEY` | Clave web de ese proyecto para la [API REST de Authentication](https://firebase.google.com/docs/reference/rest/auth). |
-| `CAMELLO_PROFILE_SECRET` | Secreto aleatorio, estable y privado de al menos 32 caracteres. Genera uno por instalación y conserva una copia segura. |
 | `CAMELLO_FIREBASE_USE_ADC` | Define `1` para las credenciales de desarrollo local descritas abajo. |
 | `CAMELLO_FIREBASE_SERVICE_ACCOUNT` | Alternativa a ADC. Contenido JSON completo de una cuenta de servicio del mismo proyecto. |
 
@@ -51,8 +50,8 @@ Camello lee solo un archivo ADC de tipo `authorized_user` con el proyecto de cuo
 ## Datos y recuperación
 
 - La API de Authentication recibe el correo y la contraseña. Firestore guarda el UID, el nombre y el correo en `profiles/{uid}`.
-- El servidor normaliza la cédula y calcula un HMAC-SHA256 con `CAMELLO_PROFILE_SECRET`. Guarda la reserva en `documentsByHash/{hmac}` con el UID. La cédula en claro permanece fuera de Firestore. La reserva evita duplicados, pero no comprueba la titularidad del documento. **Cambiar el secreto sin una migración rompe la detección de duplicados.**
-- Un [commit atómico](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/commit) exige que tanto el perfil como la reserva sean nuevos. Authentication y Firestore son servicios separados. Si el alta se interrumpe antes del commit, el usuario puede repetir el registro con el mismo correo y contraseña. Si el commit terminó, puede iniciar sesión.
+- El registro usa el correo electrónico y no solicita cédula. Las reservas antiguas de `documentsByHash` no se consultan ni se modifican.
+- La escritura en Firestore exige que el perfil del UID aún no exista. Authentication y Firestore son servicios separados. Si el alta se interrumpe antes del commit, el usuario puede repetir el registro con el mismo correo y contraseña. Si el commit terminó, puede iniciar sesión.
 - Cada apertura actualiza en `profiles/{uid}/views/{jobId}` el contador y la hora del servidor. El historial devuelve hasta cien ofertas distintas en orden de apertura reciente. Una apertura no acredita una postulación.
 - El servidor obtiene el UID desde Authentication y comprueba que coincida con el perfil. Los tokens de Firebase se reservan para la sesión del servidor. Mantén el acceso privado y usa HTTPS para acceder en remoto.
 

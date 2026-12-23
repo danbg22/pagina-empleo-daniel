@@ -1,7 +1,5 @@
 """Autenticación opcional de Camello y acceso a Firestore exclusivamente desde el servidor."""
 
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -140,21 +138,19 @@ class FirebaseAuth:
         key = os.getenv("CAMELLO_FIREBASE_API_KEY", "")
         service = os.getenv("CAMELLO_FIREBASE_SERVICE_ACCOUNT", "")
         adc = os.getenv("CAMELLO_FIREBASE_USE_ADC", "0")
-        secret = os.getenv("CAMELLO_PROFILE_SECRET", "")
         if not any((project, key, service)) and adc == "0":
             return None
         if (os.getenv("CAMELLO_FIRESTORE_PROJECT") or len(project) > 30 or not _PROJECT.fullmatch(project)
                 or adc not in ("0", "1") or bool(service) == (adc == "1")
-                or not re.fullmatch(r"[a-zA-Z0-9_-]{20,100}", key) or len(secret.strip()) < 32):
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{20,100}", key)):
             raise FirebaseError(503, _CONFIG)
         credentials = _local_adc(project) if adc == "1" else _service_account(service, project)
-        return cls(project, key, secret.encode(), credentials)
+        return cls(project, key, credentials)
 
-    def __init__(self, project, key, secret, account):
+    def __init__(self, project, key, account):
         self._project = project
         self._root = f"projects/{project}/databases/(default)/documents"
         self._key = key
-        self._secret = secret
         self._account = account
         self._lock = Lock()
         self._checked = False
@@ -249,21 +245,13 @@ class FirebaseAuth:
         return {**self._profile(token), "idToken": token, "refreshToken": refresh,
                 "expiresIn": int(lifetime)}
 
-    def register(self, email, password, name, document, profession=""):
+    def register(self, email, password, name, profession=""):
         data = _credentials(email, password, registering=True)
         name = " ".join(name.split()) if isinstance(name, str) else ""
         if (not 2 <= len(name) <= 100 or sum(c.isalpha() for c in name) < 2
                 or not all(c.isalpha() or c in " '-’" for c in name)):
             raise FirebaseError(400, "Revisa tu nombre completo.")
-        number = re.sub(r"[. ]", "", document) if isinstance(document, str) else ""
-        if not re.fullmatch(r"[1-9][0-9]{4,9}", number):
-            raise FirebaseError(400, "Revisa el número de cédula.")
-        digest = hmac.new(self._secret, b"camello:cc:v1:" + number.encode(), hashlib.sha256).hexdigest()
-        reservation = f"/documentsByHash/{digest}"
         self._check_project()
-        # Comprobación previa de cortesía. Solo el commit atómico decide la unicidad.
-        if self._firestore(reservation, missing=True) is not None:
-            raise FirebaseError(409, _CONFLICT)
         try:
             auth = self._identity("signUp", data)
         except FirebaseError as exc:
@@ -283,8 +271,6 @@ class FirebaseAuth:
         writes = [
             {"update": {"name": f"{self._root}/profiles/{uid}",
                         "fields": _fields(uid=uid, email=confirmed, name=name, **({"profession": profession} if profession else {}))},
-             "currentDocument": {"exists": False}},
-            {"update": {"name": self._root + reservation, "fields": _fields(uid=uid)},
              "currentDocument": {"exists": False}},
         ]
         self._firestore(":commit", {"writes": writes})
