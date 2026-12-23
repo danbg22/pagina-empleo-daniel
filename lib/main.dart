@@ -857,7 +857,7 @@ class _HomeState extends State<Home> {
                         onPressed: () => showAgain(book.hidden),
                         icon: const Icon(Icons.visibility_outlined, size: 18),
                         label: Text(
-                          'Volver a mostrar ${countLabel(book.hidden.length)} ocultas',
+                          'Volver a mostrar las ocultas (${book.hidden.length})',
                         ),
                       ),
                     ),
