@@ -44,7 +44,25 @@ class NaturalSearchTests(FixedDateTest):
         self.assertFalse(catalog.combine(jobs, "C#"))
         self.assertEqual(compile_query("Redes").provider, "Redes")
 
+    def test_sst_compliance_does_not_make_a_warehouse_job_an_sst_role(self):
+        items = catalog.prepare(SMART, [
+            vacancy("1", title="Operario de bodega", description="Cumplir todas las normas de SST"),
+            vacancy("2", title="Supervisor de obra", description="Se exige licencia vigente en SST"),
+        ])
+        self.assertEqual([j["title"] for j in catalog.combine(items, "SST")], ["Supervisor de obra"])
+
+    def test_negated_functions_not_inferred_from_skills(self):
+        items = catalog.prepare(SMART, [
+            vacancy("1", title="Agente", description="Sin atención al cliente"),
+            vacancy("2", title="Soporte", description="No incluye atención a clientes"),
+            vacancy("3", title="Agente en línea", description="Atender clientes desde la oficina"),
+        ])
+        self.assertEqual([j["title"] for j in catalog.combine(items, "servicio al cliente")], ["Agente en línea"])
+
     def test_question_and_salary_punctuation(self):
         from urllib.parse import urlencode
         text = "¿Hay empleo de ventas en Bogotá desde $2.000.000?"
         self.assertEqual(server.parameters(urlencode({"q": text}))[0], text)
+        self.assertEqual(compile_query(text).alternatives, (("ventas",),))
+        self.assertEqual(compile_query(text).filters.salary_min, 2000000)
+        self.assertEqual(compile_query("ventas con salario mayor a 2 millones").filters.salary_min, 2000001)

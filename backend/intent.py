@@ -48,14 +48,14 @@ _PRACTICE = re.compile(
 _AGE = re.compile(r"\b(?:publicad[oa]s? )?(?:hoy|(?:en )?(?:los )?ultimos? (\d{1,2}) dias?|ultima semana)\b")
 _SALARY = re.compile(
     r"(?<!\w)(?:(?:con )?(?:sueldo|salario|pago) |(?:que )?pag(?:ue[n]?|an) )?"
-    r"(?P<op>desde|a partir de|de|minimo(?: de)?|mas de|superior a|hasta|menos de|>=?|<=?)?\s*"
+    r"(?P<op>desde|a partir de|de|minimo(?: de)?|mas de|superior a|mayor a|mayor de|hasta|menor a|menor de|inferior a|menos de|>=?|<=?)?\s*"
     r"(?:cop\s*)?\$?\s*(?:(?P<million>\d{1,3}(?:[.,]\d{1,2})?)\s*(?:millones|millon|mm)"
     r"|(?P<amount>\d{1,3}(?:[.,]\d{3}){2}|\d{6,9}))"
     r"(?: (?:cop|pesos))?(?: mensuales)?(?![.,]\d|\w)"
 )
 _INTRO = re.compile(
-    r"^(?:(?:hola|por favor|busco|buscando|quiero|necesito|estoy|muestrame|encuentra|dame|ver"
-    r"|trabajar|empleos?|trabajos?(?! social\b)|ofertas?|vacantes?|como|para|de|en|un|una|las?|los?)\b[ ,:]+)+"
+    r"^(?:(?:hola|por favor|hay|que|tengo experiencia en|tengo experiencia como|me gustaria|busco|buscando|quiero|necesito|estoy|muestrame|encuentra|dame|ver"
+    r"|trabajar|la empresa|empleos?|trabajos?(?! social\b)|ofertas?|vacantes?|como|para|de|en|un|una|las?|los?)\b[ ,:]+)+"
 )
 
 
@@ -177,10 +177,10 @@ def parse(query: str, city: str = "") -> Intent:
             amount = int(whole) * 1_000_000 + int(decimals.ljust(6, "0"))
         else:
             amount = int(re.sub(r"[.,]", "", m["amount"]))
-        if m["op"] in ("hasta", "menos de", "<", "<="):
-            high = amount - int(m["op"] in ("menos de", "<"))
+        if m["op"] in ("hasta", "menos de", "menor a", "menor de", "inferior a", "<", "<="):
+            high = amount - int(m["op"] in ("menos de", "menor a", "menor de", "inferior a", "<"))
         else:
-            low = amount + int(m["op"] in ("mas de", "superior a", ">"))
+            low = amount + int(m["op"] in ("mas de", "superior a", "mayor a", "mayor de", ">"))
         remove(m)
     residual = " ".join("".join(keep).split()).strip(" ,;:!?¿¡").rstrip(".")
     intro = _INTRO.match(_fold(residual) + " ")

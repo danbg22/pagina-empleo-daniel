@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from .. import signals
 from ..practices import classify
 from ..search import functions
+from ..lexicon import CONCEPTS
 
 SOURCE = "Servicio Público de Empleo"
 HOSTS = {"www.buscadordeempleo.gov.co"}
@@ -250,7 +251,7 @@ def _job(row: dict, today: date) -> dict | None:
         "expires": expires.isoformat(),
         "evidence": f"Figura en el SPE con código {code}, cupos y cierre el {expires:%d/%m/%Y}.",
         "description": " ".join(facts),
-        "_duties": functions(description),
+        "_duties": functions(description) & CONCEPTS,
         "_code": code,
         "category": "" if sector.isdigit() else sector,
         "education": _EDUCATION.get(education, education),

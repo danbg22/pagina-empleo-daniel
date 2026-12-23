@@ -152,6 +152,7 @@ def _index():
     return {first: sorted(aliases.items(), key=lambda p: -len(p[0])) for first, aliases in index.items()}
 
 
+CONCEPTS = frozenset(_CONCEPTS)
 _INDEX = _index()
 VOCABULARY = frozenset(
     set(_FORMS) | set(_FORMS.values()) |
@@ -159,7 +160,7 @@ VOCABULARY = frozenset(
 )
 _STOP = frozenset("""
 a al ante como con de del el ella en entre es esta este la las lo los mi mis o para por que un una
-unas unos y e me se su sus soy tengo muy donde puedo necesito quiero quisiera gustaria estoy interesada
+unas unos y e me se su sus soy tengo muy donde puedo pueda puedas hay necesito quiero quisiera gustaria estoy interesada
 interesado busco buscamos buscar buscando oferta ofertas vacante vacantes empleo empleos cargo cargos
 puesto puestos oportunidad oportunidades trabajar desempenarme laborar the of for and in as to looking
 """.split())

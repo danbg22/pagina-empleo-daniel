@@ -19,21 +19,44 @@ class Document:
     code: str
 
 
+def _positive(text):
+    """Excluye funciones negadas explícitamente, sin borrar «sin experiencia»."""
+    words = lexicon.tokens(text)
+    return tuple(w for i, w in enumerate(words)
+                 if not (w in lexicon.CONCEPTS and i and
+                         (words[i-1] in {"sin", "no"} or
+                          (i > 1 and words[i-2] == "no" and
+                           words[i-1] in {"incluye", "requiere", "implica", "realiza"}))))
+
+
 def functions(description):
     # Sin texto continuo, correos, teléfonos ni códigos de identificación.
     clean = re.sub(r"\S+@\S+|https?://\S+", " ", description[:6000])
-    return frozenset(word for word in lexicon.tokens(clean) if not word.isdigit() and len(word) <= 48)
+    words = _positive(clean)
+    result = {word for word in words if not word.isdigit() and len(word) <= 48}
+    # Cumplir las normas de SST es una obligación transversal. Solo tratarla
+    # como ocupación si la descripción indica formación o responsabilidad.
+    if "sst" in result:
+        roles = {"inspector", "coordinador", "profesional", "tecnologo", "tecnico",
+                 "responsable", "especialista", "licencia", "auditor", "implementar",
+                 "implementacion", "liderar", "administrar", "gestor", "practicante"}
+        if not any(roles.intersection(words[max(0, i-3):i]) for i, w in enumerate(words) if w == "sst"):
+            result.discard("sst")
+    return frozenset(result)
 
 
 def document(job, duties=None, code=""):
-    title = lexicon.tokens(job["title"])
-    raw = lexicon.normalize(job["title"]).split()
+    title = _positive(job["title"])
+    raw = set(lexicon.normalize(job["title"]).split()) - lexicon.CONCEPTS
     labels = ("company", "publisher", "source", "category", "education", "experience",
               "contract", "origin", "practice", "mode", "location")
     metadata = frozenset(t for k in labels if job.get(k) and job[k] != "Empresa no informada"
                          for t in lexicon.tokens(job[k]))
     for field in ("skills", "careers"):
-        metadata = metadata.union(t for label in job.get(field, ()) for t in lexicon.tokens(label))
+        metadata = metadata.union(t for label in job.get(field, ()) for t in lexicon.tokens(label)
+                                  if t not in lexicon.CONCEPTS)
+    # Una etiqueta inferida del mismo texto no debe reintroducir menciones genéricas.
+    metadata = metadata - {"sst"}
     return Document(title, frozenset((*title, *raw)), metadata,
                     duties if duties is not None else functions(job.get("description", "")), code)
 
